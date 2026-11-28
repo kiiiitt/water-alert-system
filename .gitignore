@@ -222,3 +222,14 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 *.db
+
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+run_demo.bat
+*.db
+*.db-journal
+.vscode/
+.idea/

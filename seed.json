@@ -1,1 +1,15 @@
-[]
+[
+  { "id": "city",         "name": "City pipe",            "level": 0, "parentId": null,        "coordinates": [] },
+
+  { "id": "tibanga",      "name": "Tibanga pipe",         "level": 1, "parentId": "city",      "coordinates": [] },
+  { "id": "tibanga-z1",   "name": "Tibanga, Zone 1",      "level": 2, "parentId": "tibanga",   "coordinates": [] },
+  { "id": "tibanga-z2",   "name": "Tibanga, Zone 2",      "level": 2, "parentId": "tibanga",   "coordinates": [] },
+  { "id": "tibanga-z3",   "name": "Tibanga, Zone 3",      "level": 2, "parentId": "tibanga",   "coordinates": [] },
+  { "id": "tibanga-z4",   "name": "Tibanga, Zone 4",      "level": 2, "parentId": "tibanga",   "coordinates": [] },
+
+  { "id": "sanmiguel",    "name": "San Miguel pipe",      "level": 1, "parentId": "city",      "coordinates": [] },
+  { "id": "sanmiguel-z1", "name": "San Miguel, Zone 1",   "level": 2, "parentId": "sanmiguel", "coordinates": [] },
+  { "id": "sanmiguel-z2", "name": "San Miguel, Zone 2",   "level": 2, "parentId": "sanmiguel", "coordinates": [] },
+  { "id": "sanmiguel-z3", "name": "San Miguel, Zone 3",   "level": 2, "parentId": "sanmiguel", "coordinates": [] },
+  { "id": "sanmiguel-z4", "name": "San Miguel, Zone 4",   "level": 2, "parentId": "sanmiguel", "coordinates": [] }
+]
