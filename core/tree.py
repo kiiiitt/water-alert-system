@@ -24,7 +24,11 @@ class PipeNode:
     parent_id: Optional[str] = None
     state: str = OPEN
     partial_level: int = LEVEL_1
+    turns: Optional[int] = None
+    reason: Optional[str] = None
     eta: Optional[str] = None
+    scheduled_start: Optional[str] = None
+    since: Optional[str] = None
     parent: Optional["PipeNode"] = field(default=None, repr=False)
     children: List["PipeNode"] = field(default_factory=list, repr=False)
     effective: Optional[int] = None
@@ -44,7 +48,11 @@ def build_tree(records: List[dict]) -> Dict[str, PipeNode]:
             parent_id=record.get("parent_id", record.get("parentId")),
             state=record.get("state", OPEN),
             partial_level=record.get("partial_level", LEVEL_1),
+            turns=record.get("turns"),
+            reason=record.get("reason"),
             eta=record.get("eta"),
+            scheduled_start=record.get("scheduled_start"),
+            since=record.get("since"),
         )
     for pipe in pipes.values():
         if pipe.parent_id is not None:
