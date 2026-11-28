@@ -91,8 +91,12 @@ class StatusServiceTests(unittest.TestCase):
             ["shutdown_scheduled", "shutdown_scheduled"],
         )
 
-        cancelled = self.service.change_pipe_status("tibanga", OPEN, "Cancelled")
+        cancelled = self.service.change_pipe_status(
+            "tibanga", OPEN, "Cancelled", eta="Friday", scheduled_start="Thursday"
+        )
         self.assertEqual(cancelled, [])
+        self.assertIsNone(self.pipes["tibanga"].eta)
+        self.assertIsNone(self.pipes["tibanga"].scheduled_start)
         self.assertEqual(
             [item["kind"] for item in self.queued_items()],
             ["shutdown_cancelled", "shutdown_cancelled"],

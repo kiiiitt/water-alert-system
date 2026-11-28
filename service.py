@@ -69,6 +69,9 @@ class StatusService:
                     target_state = OPEN
         elif level_or_turns is not None:
             raise ValueError("level_or_turns is only valid for PARTIALLY_OPEN")
+        if pipe.state == SCHEDULED_SHUTDOWN and target_state == OPEN:
+            eta = None
+            scheduled_start = None
 
         current = (
             pipe.state, pipe.partial_level, pipe.turns, pipe.reason, pipe.eta,

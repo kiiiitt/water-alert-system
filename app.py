@@ -1,0 +1,151 @@
+import hmac
+import os
+import secrets
+
+from flask import Flask, jsonify, request, send_from_directory, session
+
+import db
+from core.email_queue import EmailQueue
+from core.tree import PipeNode, build_tree
+from service import StatusService
+
+
+def _serialize_pipe(pipe: PipeNode) -> dict:
+    cause = pipe.cause
+    return {
+        "id": pipe.id,
+        "name": pipe.name,
+        "level": pipe.level,
+        "parent_id": pipe.parent_id,
+        "state": pipe.state,
+        "partial_level": pipe.partial_level,
+        "turns": pipe.turns,
+        "reason": pipe.reason,
+        "eta": pipe.eta,
+        "scheduled_start": pipe.scheduled_start,
+        "since": pipe.since,
+        "effective": pipe.effective,
+        "cause_pipe_id": cause.id if cause else None,
+        "cause_name": cause.name if cause else None,
+        "coordinates": pipe.coordinates,
+        "valve_coordinates": pipe.valve_coordinates,
+    }
+
+
+def create_app(database_path=None, seed_path=None, config=None) -> Flask:
+    app = Flask(__name__, static_folder="static", static_url_path="/static")
+    app.config.update(
+        SECRET_KEY=os.environ.get("SECRET_KEY") or secrets.token_hex(32),
+        ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME"),
+        ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD"),
+        DATABASE_PATH=database_path or os.environ.get("DATABASE_PATH") or db.DB_PATH,
+    )
+    if config:
+        app.config.update(config)
+
+    database_path = app.config["DATABASE_PATH"]
+    db.initialize(database_path, seed_path or db.SEED_PATH)
+    pipes = build_tree(db.load_pipes(database_path))
+    log_entries = db.load_log(database_path)
+    email_queue = EmailQueue()
+    service = StatusService(pipes, {}, email_queue, log_entries)
+    app.extensions["water_alert"] = {
+        "pipes": pipes,
+        "log_entries": log_entries,
+        "email_queue": email_queue,
+        "service": service,
+    }
+
+    def is_admin() -> bool:
+        return session.get("is_admin") is True
+
+    @app.get("/")
+    def index():
+        return send_from_directory(app.static_folder, "index.html")
+
+    @app.get("/api/pipes")
+    def get_pipes():
+        return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
+
+    @app.get("/api/session")
+    def get_session():
+        return jsonify({"is_admin": is_admin()})
+
+    @app.post("/api/login")
+    def login():
+        username = app.config.get("ADMIN_USERNAME")
+        password = app.config.get("ADMIN_PASSWORD")
+        if not username or not password:
+            return jsonify({"error": "Admin credentials are not configured"}), 503
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        submitted_username = data.get("username")
+        submitted_password = data.get("password")
+        if not isinstance(submitted_username, str) or not isinstance(submitted_password, str):
+            return jsonify({"error": "Username and password are required"}), 400
+        if not (
+            hmac.compare_digest(submitted_username, username)
+            and hmac.compare_digest(submitted_password, password)
+        ):
+            return jsonify({"error": "Invalid username or password"}), 401
+        session.clear()
+        session["is_admin"] = True
+        session["admin_id"] = username
+        return jsonify({"is_admin": True})
+
+    @app.post("/api/logout")
+    def logout():
+        session.clear()
+        return jsonify({"is_admin": False})
+
+    @app.post("/api/pipes/<pipe_id>/status")
+    def change_pipe_status(pipe_id):
+        if not is_admin():
+            return jsonify({"error": "Admin login required"}), 401
+        pipe = pipes.get(pipe_id)
+        if pipe is None:
+            return jsonify({"error": "Pipe not found"}), 404
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        state = data.get("state")
+        reason = data.get("reason")
+        if not isinstance(state, str) or not isinstance(reason, str):
+            return jsonify({"error": "State and reason are required"}), 400
+        eta = data.get("eta")
+        scheduled_start = data.get("scheduled_start")
+        if eta == "":
+            eta = None
+        if scheduled_start == "":
+            scheduled_start = None
+        if eta is not None and not isinstance(eta, str):
+            return jsonify({"error": "ETA must be a string"}), 400
+        if scheduled_start is not None and not isinstance(scheduled_start, str):
+            return jsonify({"error": "Scheduled start must be a string"}), 400
+        level_or_turns = data.get("level_or_turns")
+        log_count = len(log_entries)
+        try:
+            changes = service.change_pipe_status(
+                pipe_id,
+                state,
+                reason,
+                eta=eta,
+                scheduled_start=scheduled_start,
+                level_or_turns=level_or_turns,
+                admin_id=session.get("admin_id"),
+            )
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+        if len(log_entries) != log_count:
+            db.save_change(pipe, log_entries[-1], database_path)
+        return jsonify({
+            "changes": changes,
+            "pipes": [_serialize_pipe(item) for item in pipes.values()],
+        })
+
+    return app
+
+
+if __name__ == "__main__":
+    create_app().run(host="127.0.0.1", use_reloader=False)

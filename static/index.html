@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>water-alert-system</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div>
+      <h1>water-alert-system</h1>
+      <p>Water availability by pipe and zone</p>
+    </div>
+    <button id="admin-toggle" type="button">Admin login</button>
+  </header>
+
+  <main>
+    <form id="login-form" class="login-panel" hidden>
+      <h2>Admin login</h2>
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button type="submit">Log in</button>
+    </form>
+
+    <p id="message" role="status" aria-live="polite"></p>
+    <section aria-labelledby="pipes-heading">
+      <h2 id="pipes-heading">Pipe status</h2>
+      <div id="pipe-list" class="pipe-list"></div>
+    </section>
+  </main>
+
+  <script src="/static/api.js" defer></script>
+</body>
+</html>

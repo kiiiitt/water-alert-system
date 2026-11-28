@@ -29,6 +29,8 @@ class PipeNode:
     eta: Optional[str] = None
     scheduled_start: Optional[str] = None
     since: Optional[str] = None
+    coordinates: List[list] = field(default_factory=list)
+    valve_coordinates: Optional[List[float]] = None
     parent: Optional["PipeNode"] = field(default=None, repr=False)
     children: List["PipeNode"] = field(default_factory=list, repr=False)
     effective: Optional[int] = None
@@ -53,6 +55,8 @@ def build_tree(records: List[dict]) -> Dict[str, PipeNode]:
             eta=record.get("eta"),
             scheduled_start=record.get("scheduled_start"),
             since=record.get("since"),
+            coordinates=record.get("coordinates", []),
+            valve_coordinates=record.get("valve_coordinates"),
         )
     for pipe in pipes.values():
         if pipe.parent_id is not None:
