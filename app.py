@@ -1,13 +1,35 @@
 import hmac
 import os
 import secrets
+from datetime import datetime
 
 from flask import Flask, jsonify, request, send_from_directory, session
 
 import db
 from core.email_queue import EmailQueue
+from core.state_machine import TRANSITIONS
 from core.tree import PipeNode, build_tree
 from service import StatusService
+
+
+ETA_STATES = {"SCHEDULED_SHUTDOWN", "CLOSED", "UNDER_REPAIR", "AWAITING_LEAK_TEST"}
+REQUIRED_ETA_STATES = {"SCHEDULED_SHUTDOWN", "UNDER_REPAIR", "AWAITING_LEAK_TEST"}
+REQUIRED_REASON_STATES = {"SCHEDULED_SHUTDOWN", "CLOSED"}
+
+
+def _normalize_datetime_local(value, field_name):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{field_name} must be a date and time.")
+    try:
+        parsed = datetime.strptime(value, "%Y-%m-%dT%H:%M")
+    except ValueError as error:
+        raise ValueError(f"{field_name} must use the date and time picker format.") from error
+    normalized = parsed.strftime("%Y-%m-%dT%H:%M")
+    if normalized != value:
+        raise ValueError(f"{field_name} must use the date and time picker format.")
+    return normalized
 
 
 def _serialize_pipe(pipe: PipeNode) -> dict:
@@ -18,6 +40,7 @@ def _serialize_pipe(pipe: PipeNode) -> dict:
         "level": pipe.level,
         "parent_id": pipe.parent_id,
         "state": pipe.state,
+        "allowed_next_states": sorted(TRANSITIONS.get(pipe.state, set())),
         "partial_level": pipe.partial_level,
         "turns": pipe.turns,
         "reason": pipe.reason,
@@ -110,20 +133,36 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
         if not isinstance(data, dict):
             return jsonify({"error": "Expected a JSON object"}), 400
         state = data.get("state")
-        reason = data.get("reason")
-        if not isinstance(state, str) or not isinstance(reason, str):
-            return jsonify({"error": "State and reason are required"}), 400
+        if not isinstance(state, str) or state not in TRANSITIONS:
+            return jsonify({"error": "Choose a valid pipe status"}), 400
+        reason = data.get("reason", "")
+        if not isinstance(reason, str):
+            return jsonify({"error": "Reason must be text"}), 400
+        reason = reason.strip()
+        if state in REQUIRED_REASON_STATES and not reason:
+            return jsonify({"error": "A reason is required for this status"}), 400
+
         eta = data.get("eta")
         scheduled_start = data.get("scheduled_start")
-        if eta == "":
-            eta = None
-        if scheduled_start == "":
-            scheduled_start = None
-        if eta is not None and not isinstance(eta, str):
-            return jsonify({"error": "ETA must be a string"}), 400
-        if scheduled_start is not None and not isinstance(scheduled_start, str):
-            return jsonify({"error": "Scheduled start must be a string"}), 400
+        if eta not in (None, "") and state not in ETA_STATES:
+            return jsonify({"error": "An end or test time does not apply to this status"}), 400
+        if scheduled_start not in (None, "") and state != "SCHEDULED_SHUTDOWN":
+            return jsonify({"error": "A planned start only applies to a scheduled shutdown"}), 400
+        try:
+            eta = _normalize_datetime_local(eta, "End or test time")
+            scheduled_start = _normalize_datetime_local(scheduled_start, "Planned start")
+        except ValueError as error:
+            return jsonify({"error": str(error)}), 400
+        if state in REQUIRED_ETA_STATES and eta is None:
+            return jsonify({"error": "An end or test time is required for this status"}), 400
+        if state == "SCHEDULED_SHUTDOWN" and scheduled_start is None:
+            return jsonify({"error": "A planned start is required for a scheduled shutdown"}), 400
+
         level_or_turns = data.get("level_or_turns")
+        if state == "PARTIALLY_OPEN" and level_or_turns is None:
+            return jsonify({"error": "Valve turns are required for partial opening"}), 400
+        if state != "PARTIALLY_OPEN" and level_or_turns is not None:
+            return jsonify({"error": "Valve turns only apply to partial opening"}), 400
         log_count = len(log_entries)
         try:
             changes = service.change_pipe_status(

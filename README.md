@@ -31,3 +31,11 @@ Run the tests with:
 ```powershell
 python -m unittest discover -s tests -t .
 ```
+
+## Admin status updates
+
+The status menu offers only valid next states. The form shows only fields relevant
+to the selected state: scheduled shutdowns need a reason, expected end time, and
+planned start; closed pipes need a reason and may include an expected return time;
+repairs and leak tests need an estimated completion or test time; partial openings
+need valve turns. Date and time are entered with the browser's local date/time picker.

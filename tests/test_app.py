@@ -46,6 +46,7 @@ class AppTests(unittest.TestCase):
         pipes = self.client.get("/api/pipes").get_json()
         self.assertEqual(len(pipes), 4)
         self.assertEqual(pipes[0]["effective"], FULL)
+        self.assertEqual(pipes[0]["allowed_next_states"], ["CLOSED", "SCHEDULED_SHUTDOWN"])
         self.assertFalse(self.client.get("/api/session").get_json()["is_admin"])
 
     def test_status_change_requires_login(self):
@@ -95,6 +96,108 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertEqual(db.load_log(self.database_path), [])
+
+    def test_scheduled_shutdown_requires_reason_and_both_times(self):
+        self.login()
+        response = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "SCHEDULED_SHUTDOWN",
+                "reason": "Pipe replacement",
+                "eta": "2026-12-05T18:00",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("planned start", response.get_json()["error"])
+        self.assertEqual(db.load_log(self.database_path), [])
+
+        saved = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "SCHEDULED_SHUTDOWN",
+                "reason": "Pipe replacement",
+                "eta": "2026-12-05T18:00",
+                "scheduled_start": "2026-12-05T14:00",
+            },
+        )
+        self.assertEqual(saved.status_code, 200)
+        pipe = next(
+            item for item in saved.get_json()["pipes"] if item["id"] == "tibanga"
+        )
+        self.assertEqual(pipe["eta"], "2026-12-05T18:00")
+        self.assertEqual(pipe["scheduled_start"], "2026-12-05T14:00")
+
+    def test_repair_requires_standard_datetime_and_returns_saved_value(self):
+        self.login()
+        self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Main line burst"},
+        )
+        missing_eta = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "UNDER_REPAIR", "reason": "Crew working"},
+        )
+        self.assertEqual(missing_eta.status_code, 400)
+
+        invalid_eta = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "UNDER_REPAIR",
+                "reason": "Crew working",
+                "eta": "Dec 2, 6:00 PM",
+            },
+        )
+        self.assertEqual(invalid_eta.status_code, 400)
+
+        saved = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "UNDER_REPAIR",
+                "reason": "Crew working",
+                "eta": "2026-12-02T18:00",
+            },
+        )
+        self.assertEqual(saved.status_code, 200)
+        pipe = next(
+            item for item in saved.get_json()["pipes"] if item["id"] == "tibanga"
+        )
+        self.assertEqual(pipe["eta"], "2026-12-02T18:00")
+
+    def test_partial_opening_requires_turns_and_computes_pressure_level(self):
+        self.login()
+        self.client.post(
+            "/api/pipes/zone-1/status",
+            json={"state": "CLOSED", "reason": "Valve work"},
+        )
+        missing_turns = self.client.post(
+            "/api/pipes/zone-1/status",
+            json={"state": "PARTIALLY_OPEN"},
+        )
+        self.assertEqual(missing_turns.status_code, 400)
+
+        opened = self.client.post(
+            "/api/pipes/zone-1/status",
+            json={"state": "PARTIALLY_OPEN", "level_or_turns": 15},
+        )
+        self.assertEqual(opened.status_code, 200)
+        pipe = next(
+            item for item in opened.get_json()["pipes"] if item["id"] == "zone-1"
+        )
+        self.assertEqual(pipe["state"], "PARTIALLY_OPEN")
+        self.assertEqual(pipe["partial_level"], 2)
+
+    def test_irrelevant_fields_are_rejected(self):
+        self.login()
+        response = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "CLOSED",
+                "reason": "Repair",
+                "scheduled_start": "2026-12-02T18:00",
+            },
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("planned start only applies", response.get_json()["error"])
 
 
 if __name__ == "__main__":

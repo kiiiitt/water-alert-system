@@ -115,6 +115,15 @@ select {
   border-top: 1px solid #d5e0e1;
 }
 
+.status-form [hidden] {
+  display: none;
+}
+
+.field-help {
+  color: #526a6e;
+  font-size: 0.875rem;
+}
+
 @media (max-width: 520px) {
   .site-header {
     align-items: flex-start;
