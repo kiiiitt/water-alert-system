@@ -124,6 +124,14 @@ select {
   font-size: 0.875rem;
 }
 
+input:disabled,
+select:disabled {
+  border-color: #d5e0e1;
+  color: #637579;
+  background: #edf2f2;
+  cursor: not-allowed;
+}
+
 @media (max-width: 520px) {
   .site-header {
     align-items: flex-start;

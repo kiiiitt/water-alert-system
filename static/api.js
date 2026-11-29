@@ -50,7 +50,8 @@ function makeCard(pipe) {
 function makeField(labelText, input, helpText) {
   const label = makeElement("label");
   label.append(makeElement("span", "", labelText), input);
-  if (helpText) label.append(makeElement("small", "field-help", helpText));
+  label.append(makeElement("small", "field-help", helpText));
+  label.querySelector(".field-help").hidden = !helpText;
   return label;
 }
 
@@ -73,11 +74,10 @@ function makeStatusForm(pipe) {
   }
   const stateLabel = makeField("Change status", stateSelect);
 
-  const reasonLabel = makeElement("label", "", "Reason");
   const reasonInput = document.createElement("input");
   reasonInput.name = "reason";
   reasonInput.value = pipe.reason || "";
-  reasonLabel.replaceChildren(makeElement("span", "", "Reason"), reasonInput);
+  const reasonLabel = makeField("Reason", reasonInput);
 
   const etaInput = document.createElement("input");
   etaInput.name = "eta";
@@ -110,24 +110,30 @@ function makeStatusForm(pipe) {
   form.append(stateLabel, reasonLabel, etaLabel, startLabel, turnsLabel, submit);
   stateSelect.addEventListener("change", () => updateStatusFields(
     stateSelect.value, reasonLabel, reasonInput, etaLabel, etaInput,
-    startLabel, startInput, turnsLabel, turnsInput
+    startLabel, startInput, turnsLabel, turnsInput, submit
   ));
   updateStatusFields(
     stateSelect.value, reasonLabel, reasonInput, etaLabel, etaInput,
-    startLabel, startInput, turnsLabel, turnsInput
+    startLabel, startInput, turnsLabel, turnsInput, submit
   );
   form.addEventListener("submit", (event) => saveStatus(event, pipe.id, form, submit));
   return form;
 }
 
 function updateStatusFields(
-  state, reasonLabel, reasonInput, etaLabel, etaInput,
-  startLabel, startInput, turnsLabel, turnsInput
+  state, reasonLabel, reasonInput, etaLabel, etaInput, startLabel, startInput,
+  turnsLabel, turnsInput, submit
 ) {
+  const hasState = Boolean(state);
   const reasonRequired = state === "SCHEDULED_SHUTDOWN" || state === "CLOSED";
   reasonLabel.querySelector("span").textContent =
     reasonRequired ? "Reason (required)" : "Reason (optional)";
+  reasonInput.disabled = !hasState;
   reasonInput.required = reasonRequired;
+  setFieldHelp(
+    reasonLabel,
+    hasState ? "" : "Choose a status to enable this field."
+  );
 
   const etaLabels = {
     SCHEDULED_SHUTDOWN: "Expected end date and time",
@@ -135,23 +141,51 @@ function updateStatusFields(
     UNDER_REPAIR: "Estimated repair completion",
     AWAITING_LEAK_TEST: "Leak test date and time",
   };
-  const etaVisible = Object.hasOwn(etaLabels, state);
-  etaLabel.hidden = !etaVisible;
-  etaInput.disabled = !etaVisible;
+  const etaApplies = Object.hasOwn(etaLabels, state);
+  etaInput.disabled = !hasState || !etaApplies;
   etaInput.required = state === "SCHEDULED_SHUTDOWN"
     || state === "UNDER_REPAIR"
     || state === "AWAITING_LEAK_TEST";
-  etaLabel.querySelector("span").textContent = etaLabels[state] || "";
+  etaLabel.querySelector("span").textContent = etaLabels[state] || "End or test time";
+  setFieldHelp(
+    etaLabel,
+    !hasState
+      ? "Choose a status to enable this field."
+      : etaApplies
+        ? "Use your local time."
+        : "Not used for this status."
+  );
 
-  const startVisible = state === "SCHEDULED_SHUTDOWN";
-  startLabel.hidden = !startVisible;
-  startInput.disabled = !startVisible;
-  startInput.required = startVisible;
+  const startApplies = state === "SCHEDULED_SHUTDOWN";
+  startInput.disabled = !hasState || !startApplies;
+  startInput.required = startApplies;
+  setFieldHelp(
+    startLabel,
+    !hasState
+      ? "Choose a status to enable this field."
+      : startApplies
+        ? "Use your local time."
+        : "Only used for a scheduled shutdown."
+  );
 
-  const turnsVisible = state === "PARTIALLY_OPEN";
-  turnsLabel.hidden = !turnsVisible;
-  turnsInput.disabled = !turnsVisible;
-  turnsInput.required = turnsVisible;
+  const turnsApplies = state === "PARTIALLY_OPEN";
+  turnsInput.disabled = !hasState || !turnsApplies;
+  turnsInput.required = turnsApplies;
+  setFieldHelp(
+    turnsLabel,
+    !hasState
+      ? "Choose a status to enable this field."
+      : turnsApplies
+        ? "1-11: low pressure; 12-23: medium; 24-33: near normal; 34: fully open."
+        : "Only used for partial opening."
+  );
+  submit.disabled = !hasState;
+}
+
+function setFieldHelp(label, text) {
+  const help = label.querySelector(".field-help");
+  help.textContent = text;
+  help.hidden = !text;
 }
 
 function formatDateTime(value) {
