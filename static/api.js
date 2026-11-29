@@ -6,6 +6,7 @@ const STATE_LABELS = {
   AWAITING_LEAK_TEST: "Awaiting leak test",
   PARTIALLY_OPEN: "Partially open - reduced pressure",
 };
+const STATES = Object.keys(STATE_LABELS);
 
 const list = document.querySelector("#pipe-list");
 const message = document.querySelector("#message");
@@ -66,13 +67,17 @@ function makeStatusForm(pipe) {
   prompt.disabled = true;
   prompt.selected = true;
   stateSelect.append(prompt);
-  for (const state of pipe.allowed_next_states) {
+  for (const state of STATES) {
     const option = document.createElement("option");
     option.value = state;
     option.textContent = STATE_LABELS[state];
     stateSelect.append(option);
   }
-  const stateLabel = makeField("Change status", stateSelect);
+  const stateLabel = makeField(
+    "Change status",
+    stateSelect,
+    "All six statuses are listed; invalid transitions are rejected when saved."
+  );
 
   const reasonInput = document.createElement("input");
   reasonInput.name = "reason";

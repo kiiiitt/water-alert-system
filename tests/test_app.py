@@ -84,6 +84,7 @@ class AppTests(unittest.TestCase):
             json={"state": "UNDER_REPAIR", "reason": "Repair"},
         )
         self.assertEqual(response.status_code, 400)
+        self.assertIn("not a valid next step", response.get_json()["error"])
         self.assertEqual(db.load_log(self.database_path), [])
         pipes = {pipe["id"]: pipe for pipe in db.load_pipes(self.database_path)}
         self.assertEqual(pipes["tibanga"]["state"], "OPEN")

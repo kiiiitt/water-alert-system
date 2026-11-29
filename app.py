@@ -135,6 +135,10 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
         state = data.get("state")
         if not isinstance(state, str) or state not in TRANSITIONS:
             return jsonify({"error": "Choose a valid pipe status"}), 400
+        if state not in TRANSITIONS.get(pipe.state, set()):
+            return jsonify({
+                "error": "That status is not a valid next step for this pipe"
+            }), 400
         reason = data.get("reason", "")
         if not isinstance(reason, str):
             return jsonify({"error": "Reason must be text"}), 400
