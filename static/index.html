@@ -12,10 +12,41 @@
       <h1>water-alert-system</h1>
       <p>Water availability by pipe and zone</p>
     </div>
-    <button id="admin-toggle" type="button">Admin login</button>
+    <div class="header-actions">
+      <button id="subscribe-toggle" type="button" aria-expanded="false" aria-controls="subscribe-form">Notify me</button>
+      <button id="admin-toggle" type="button">Admin login</button>
+    </div>
   </header>
 
   <main>
+    <form id="subscribe-form" class="subscribe-panel" hidden novalidate>
+      <div class="subscribe-heading">
+        <h2>Email water alerts</h2>
+        <button id="subscribe-close" type="button" class="secondary-button">Close</button>
+      </div>
+      <div class="subscribe-fields">
+        <label>
+          Barangay
+          <select id="subscribe-barangay" name="barangay_id" required>
+            <option value="">Choose a barangay</option>
+          </select>
+        </label>
+        <label>
+          Purok
+          <select id="subscribe-purok" name="purok_id" required disabled>
+            <option value="">Choose a barangay first</option>
+          </select>
+        </label>
+        <label>
+          Email
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+      </div>
+      <p id="subscribe-message" class="subscribe-message" role="status" aria-live="polite"></p>
+      <button id="subscribe-submit" type="submit">Subscribe</button>
+    </form>
+    <p id="subscription-status" class="subscription-status" role="status" aria-live="polite" hidden></p>
+
     <form id="login-form" class="login-panel" hidden>
       <h2>Admin login</h2>
       <label>Username <input name="username" autocomplete="username" required></label>

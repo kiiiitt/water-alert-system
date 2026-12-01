@@ -19,6 +19,12 @@ body {
   background: #145766;
 }
 
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .site-header h1,
 .site-header p {
   margin: 0;
@@ -50,6 +56,7 @@ button:disabled {
 }
 
 .login-panel,
+.subscribe-panel,
 .pipe-card {
   padding: 1rem;
   border: 1px solid #d5e0e1;
@@ -64,8 +71,60 @@ button:disabled {
   margin-bottom: 1rem;
 }
 
+.subscribe-panel {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.subscribe-panel[hidden],
 .login-panel[hidden] {
   display: none;
+}
+
+.subscribe-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.subscribe-heading h2 {
+  margin: 0;
+}
+
+.subscribe-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.subscribe-message {
+  min-height: 1.5rem;
+  margin: 0;
+  color: #9a3d35;
+}
+
+.subscription-status {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #b8d7c5;
+  border-radius: 0.35rem;
+  color: #20583a;
+  background: #edf8f1;
+}
+
+.subscription-status-error {
+  border-color: #e2b9b4;
+  color: #842d25;
+  background: #fff1ef;
+}
+
+.subscription-status[hidden] {
+  display: none;
+}
+
+.secondary-button {
+  background: #526a6e;
 }
 
 .clear-history {
@@ -113,6 +172,10 @@ select {
 }
 
 .history-toggle {
+  margin-top: 0.75rem;
+}
+
+.notify-area {
   margin-top: 0.75rem;
 }
 
@@ -192,5 +255,13 @@ select:disabled {
 @media (max-width: 520px) {
   .site-header {
     align-items: flex-start;
+  }
+
+  .header-actions {
+    flex-direction: column;
+  }
+
+  .subscribe-fields {
+    grid-template-columns: 1fr;
   }
 }
