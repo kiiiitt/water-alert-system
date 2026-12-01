@@ -2,6 +2,7 @@ import hmac
 import os
 import secrets
 from datetime import datetime
+from threading import Lock
 
 from flask import Flask, jsonify, request, send_from_directory, session
 
@@ -70,13 +71,19 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     db.initialize(database_path, seed_path or db.SEED_PATH)
     pipes = build_tree(db.load_pipes(database_path))
     log_entries = db.load_log(database_path)
+    log_entries_by_pipe = {}
+    for entry in log_entries:
+        log_entries_by_pipe.setdefault(entry["pipe_id"], []).append(entry)
     email_queue = EmailQueue()
     service = StatusService(pipes, {}, email_queue, log_entries)
+    shared_lock = Lock()
     app.extensions["water_alert"] = {
         "pipes": pipes,
         "log_entries": log_entries,
+        "log_entries_by_pipe": log_entries_by_pipe,
         "email_queue": email_queue,
         "service": service,
+        "lock": shared_lock,
     }
 
     def is_admin() -> bool:
@@ -88,7 +95,8 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
 
     @app.get("/api/pipes")
     def get_pipes():
-        return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
+        with shared_lock:
+            return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
 
     @app.get("/api/session")
     def get_session():
@@ -126,66 +134,69 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     def change_pipe_status(pipe_id):
         if not is_admin():
             return jsonify({"error": "Admin login required"}), 401
-        pipe = pipes.get(pipe_id)
-        if pipe is None:
-            return jsonify({"error": "Pipe not found"}), 404
-        data = request.get_json(silent=True)
-        if not isinstance(data, dict):
-            return jsonify({"error": "Expected a JSON object"}), 400
-        state = data.get("state")
-        if not isinstance(state, str) or state not in TRANSITIONS:
-            return jsonify({"error": "Choose a valid pipe status"}), 400
-        if state not in TRANSITIONS.get(pipe.state, set()):
+        with shared_lock:
+            pipe = pipes.get(pipe_id)
+            if pipe is None:
+                return jsonify({"error": "Pipe not found"}), 404
+            data = request.get_json(silent=True)
+            if not isinstance(data, dict):
+                return jsonify({"error": "Expected a JSON object"}), 400
+            state = data.get("state")
+            if not isinstance(state, str) or state not in TRANSITIONS:
+                return jsonify({"error": "Choose a valid pipe status"}), 400
+            if state not in TRANSITIONS.get(pipe.state, set()):
+                return jsonify({
+                    "error": "That status is not a valid next step for this pipe"
+                }), 400
+            reason = data.get("reason", "")
+            if not isinstance(reason, str):
+                return jsonify({"error": "Reason must be text"}), 400
+            reason = reason.strip()
+            if state in REQUIRED_REASON_STATES and not reason:
+                return jsonify({"error": "A reason is required for this status"}), 400
+
+            eta = data.get("eta")
+            scheduled_start = data.get("scheduled_start")
+            if eta not in (None, "") and state not in ETA_STATES:
+                return jsonify({"error": "An end or test time does not apply to this status"}), 400
+            if scheduled_start not in (None, "") and state != "SCHEDULED_SHUTDOWN":
+                return jsonify({"error": "A planned start only applies to a scheduled shutdown"}), 400
+            try:
+                eta = _normalize_datetime_local(eta, "End or test time")
+                scheduled_start = _normalize_datetime_local(scheduled_start, "Planned start")
+            except ValueError as error:
+                return jsonify({"error": str(error)}), 400
+            if state in REQUIRED_ETA_STATES and eta is None:
+                return jsonify({"error": "An end or test time is required for this status"}), 400
+            if state == "SCHEDULED_SHUTDOWN" and scheduled_start is None:
+                return jsonify({"error": "A planned start is required for a scheduled shutdown"}), 400
+
+            level_or_turns = data.get("level_or_turns")
+            if state == "PARTIALLY_OPEN" and level_or_turns is None:
+                return jsonify({"error": "Valve turns are required for partial opening"}), 400
+            if state != "PARTIALLY_OPEN" and level_or_turns is not None:
+                return jsonify({"error": "Valve turns only apply to partial opening"}), 400
+            log_count = len(log_entries)
+            try:
+                changes = service.change_pipe_status(
+                    pipe_id,
+                    state,
+                    reason,
+                    eta=eta,
+                    scheduled_start=scheduled_start,
+                    level_or_turns=level_or_turns,
+                    admin_id=session.get("admin_id"),
+                )
+            except ValueError as error:
+                return jsonify({"error": str(error)}), 400
+            if len(log_entries) != log_count:
+                entry = log_entries[-1]
+                db.save_change(pipe, entry, database_path)
+                log_entries_by_pipe.setdefault(pipe_id, []).append(entry)
             return jsonify({
-                "error": "That status is not a valid next step for this pipe"
-            }), 400
-        reason = data.get("reason", "")
-        if not isinstance(reason, str):
-            return jsonify({"error": "Reason must be text"}), 400
-        reason = reason.strip()
-        if state in REQUIRED_REASON_STATES and not reason:
-            return jsonify({"error": "A reason is required for this status"}), 400
-
-        eta = data.get("eta")
-        scheduled_start = data.get("scheduled_start")
-        if eta not in (None, "") and state not in ETA_STATES:
-            return jsonify({"error": "An end or test time does not apply to this status"}), 400
-        if scheduled_start not in (None, "") and state != "SCHEDULED_SHUTDOWN":
-            return jsonify({"error": "A planned start only applies to a scheduled shutdown"}), 400
-        try:
-            eta = _normalize_datetime_local(eta, "End or test time")
-            scheduled_start = _normalize_datetime_local(scheduled_start, "Planned start")
-        except ValueError as error:
-            return jsonify({"error": str(error)}), 400
-        if state in REQUIRED_ETA_STATES and eta is None:
-            return jsonify({"error": "An end or test time is required for this status"}), 400
-        if state == "SCHEDULED_SHUTDOWN" and scheduled_start is None:
-            return jsonify({"error": "A planned start is required for a scheduled shutdown"}), 400
-
-        level_or_turns = data.get("level_or_turns")
-        if state == "PARTIALLY_OPEN" and level_or_turns is None:
-            return jsonify({"error": "Valve turns are required for partial opening"}), 400
-        if state != "PARTIALLY_OPEN" and level_or_turns is not None:
-            return jsonify({"error": "Valve turns only apply to partial opening"}), 400
-        log_count = len(log_entries)
-        try:
-            changes = service.change_pipe_status(
-                pipe_id,
-                state,
-                reason,
-                eta=eta,
-                scheduled_start=scheduled_start,
-                level_or_turns=level_or_turns,
-                admin_id=session.get("admin_id"),
-            )
-        except ValueError as error:
-            return jsonify({"error": str(error)}), 400
-        if len(log_entries) != log_count:
-            db.save_change(pipe, log_entries[-1], database_path)
-        return jsonify({
-            "changes": changes,
-            "pipes": [_serialize_pipe(item) for item in pipes.values()],
-        })
+                "changes": changes,
+                "pipes": [_serialize_pipe(item) for item in pipes.values()],
+            })
 
     return app
 

@@ -76,6 +76,12 @@ class AppTests(unittest.TestCase):
         }
         self.assertEqual(persisted["tibanga"]["state"], "CLOSED")
         self.assertEqual(persisted["zone-2"]["effective"], NO_WATER)
+        restarted_state = restarted.extensions["water_alert"]
+        self.assertEqual(len(restarted_state["log_entries"]), 1)
+        self.assertEqual(
+            len(restarted_state["log_entries_by_pipe"]["tibanga"]),
+            1,
+        )
 
     def test_bad_transition_is_reported_without_persistence(self):
         self.login()
@@ -88,6 +94,29 @@ class AppTests(unittest.TestCase):
         self.assertEqual(db.load_log(self.database_path), [])
         pipes = {pipe["id"]: pipe for pipe in db.load_pipes(self.database_path)}
         self.assertEqual(pipes["tibanga"]["state"], "OPEN")
+
+    def test_same_status_save_logs_one_entry_but_exact_repeat_logs_nothing(self):
+        self.login()
+        first = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Repair"},
+        )
+        self.assertEqual(first.status_code, 200)
+
+        updated = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Crew on site"},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(len(db.load_log(self.database_path)), 2)
+
+        repeat = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Crew on site"},
+        )
+        self.assertEqual(repeat.status_code, 200)
+        self.assertEqual(repeat.get_json()["changes"], [])
+        self.assertEqual(len(db.load_log(self.database_path)), 2)
 
     def test_bad_optional_field_is_reported_without_persistence(self):
         self.login()

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from core.email_queue import EmailQueue
@@ -91,7 +91,7 @@ class StatusService:
         inherited_cause = None if parent is None else parent.cause
         if inherited_level is None:
             raise ValueError(f"Parent status has not been computed for pipe: {pipe_id}")
-        timestamp = datetime.now(timezone.utc).isoformat()
+        timestamp = datetime.now().isoformat(timespec="seconds")
         pipe.state = target_state
         pipe.partial_level = target_level
         pipe.turns = target_turns
