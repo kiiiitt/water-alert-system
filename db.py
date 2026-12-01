@@ -220,3 +220,8 @@ def load_log(database_path=DB_PATH) -> list:
     with _connection(database_path) as connection:
         rows = connection.execute("SELECT * FROM log ORDER BY id").fetchall()
     return [dict(row) for row in rows]
+
+
+def clear_log(database_path=DB_PATH) -> None:
+    with _connection(database_path) as connection:
+        connection.execute("DELETE FROM log")

@@ -68,6 +68,11 @@ button:disabled {
   display: none;
 }
 
+.clear-history {
+  margin-bottom: 1rem;
+  background: #9a3d35;
+}
+
 label {
   display: grid;
   gap: 0.25rem;

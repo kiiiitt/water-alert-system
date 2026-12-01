@@ -153,6 +153,10 @@ class StatusService:
         })
         self._next_log_id += 1
 
+    def clear_log(self) -> None:
+        self.log_entries.clear()
+        self._next_log_id = 1
+
     @staticmethod
     def _partial_level(turns: int) -> Tuple[int, int]:
         if (

@@ -84,9 +84,15 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
         ADMIN_USERNAME=os.environ.get("ADMIN_USERNAME"),
         ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD"),
         DATABASE_PATH=database_path or os.environ.get("DATABASE_PATH") or db.DB_PATH,
+        DEV_MODE=(os.environ.get("DEV_MODE") or "off").strip().lower() == "on",
     )
     if config:
         app.config.update(config)
+    dev_mode_value = app.config.get("DEV_MODE", "off")
+    app.config["DEV_MODE"] = (
+        dev_mode_value is True
+        or str(dev_mode_value).strip().lower() == "on"
+    )
 
     database_path = app.config["DATABASE_PATH"]
     db.initialize(database_path, seed_path or db.SEED_PATH)
@@ -143,7 +149,22 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
 
     @app.get("/api/session")
     def get_session():
-        return jsonify({"is_admin": is_admin()})
+        return jsonify({
+            "is_admin": is_admin(),
+            "dev_mode": app.config["DEV_MODE"],
+        })
+
+    @app.post("/api/admin/clear-history")
+    def clear_history():
+        if not is_admin():
+            return jsonify({"error": "Admin login required"}), 401
+        if not app.config["DEV_MODE"]:
+            return jsonify({"error": "History clearing is disabled"}), 403
+        with shared_lock:
+            db.clear_log(database_path)
+            service.clear_log()
+            log_entries_by_pipe.clear()
+            return jsonify({"cleared": True})
 
     @app.post("/api/login")
     def login():

@@ -173,6 +173,58 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 400)
 
+    def test_clear_history_requires_admin_and_dev_mode(self):
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+
+        unauthorized = self.client.post("/api/admin/clear-history")
+        self.assertEqual(unauthorized.status_code, 401)
+
+        self.login()
+        disabled = self.client.post("/api/admin/clear-history")
+        self.assertEqual(disabled.status_code, 403)
+        self.assertEqual(len(db.load_log(self.database_path)), 1)
+
+    def test_dev_clear_history_empties_database_and_in_memory_lists(self):
+        dev_config = dict(self.config)
+        dev_config["DEV_MODE"] = "on"
+        dev_app = create_app(self.database_path, self.seed_path, dev_config)
+        dev_client = dev_app.test_client()
+        dev_client.post("/api/login", json={
+            "username": "admin",
+            "password": "test-password",
+        })
+
+        dev_client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Repair"},
+        )
+        dev_state = dev_app.extensions["water_alert"]
+        self.assertEqual(len(dev_state["log_entries"]), 1)
+        self.assertEqual(len(dev_state["log_entries_by_pipe"]["tibanga"]), 1)
+
+        cleared = dev_client.post("/api/admin/clear-history")
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json(), {"cleared": True})
+        self.assertEqual(db.load_log(self.database_path), [])
+        self.assertEqual(dev_state["log_entries"], [])
+        self.assertEqual(dev_state["log_entries_by_pipe"], {})
+        self.assertEqual(
+            dev_client.get("/api/pipes/tibanga/history").get_json(),
+            [],
+        )
+        pipe_states = dev_app.extensions["water_alert"]["pipes"]
+        self.assertEqual(pipe_states["tibanga"].state, "CLOSED")
+
+        restarted = create_app(self.database_path, self.seed_path, dev_config)
+        restarted_state = restarted.extensions["water_alert"]
+        self.assertEqual(restarted_state["log_entries"], [])
+        self.assertEqual(restarted_state["log_entries_by_pipe"], {})
+
     def test_bad_optional_field_is_reported_without_persistence(self):
         self.login()
         response = self.client.post(
