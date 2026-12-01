@@ -13,6 +13,10 @@ DB_PATH = Path(__file__).with_name("water-alert-system.db")
 SEED_PATH = Path(__file__).with_name("seed.json")
 
 
+class DuplicateSubscriberError(ValueError):
+    pass
+
+
 @contextmanager
 def _connection(database_path=DB_PATH) -> Iterator[sqlite3.Connection]:
     path = Path(database_path)
@@ -255,7 +259,7 @@ def add_subscriber(email: str, purok_id: str, database_path=DB_PATH) -> str:
             (email, purok_id),
         ).fetchone()
         if duplicate is not None:
-            raise ValueError("Already subscribed to this purok")
+            raise DuplicateSubscriberError("Already subscribed to this purok")
         try:
             connection.execute(
                 """
@@ -270,7 +274,9 @@ def add_subscriber(email: str, purok_id: str, database_path=DB_PATH) -> str:
                 (email, purok_id),
             ).fetchone()
             if duplicate is not None:
-                raise ValueError("Already subscribed to this purok") from error
+                raise DuplicateSubscriberError(
+                    "Already subscribed to this purok"
+                ) from error
             raise
     return token
 

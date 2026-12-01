@@ -59,6 +59,72 @@ class AppTests(unittest.TestCase):
         )
         self.assertIs(state["service"].subscribers_by_zone, state["subscribers_by_zone"])
 
+    def test_public_subscribe_route_validates_and_updates_subscribers(self):
+        response = self.client.post(
+            "/api/subscribe",
+            json={"email": " Resident@Example.com ", "purok_id": "zone-1"},
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            db.get_subscribers("zone-1", self.database_path),
+            ["resident@example.com"],
+        )
+        self.assertEqual(
+            self.app.extensions["water_alert"]["subscribers_by_zone"]["zone-1"],
+            ["resident@example.com"],
+        )
+        self.assertIn("Tibanga, Zone 1", response.get_json()["message"])
+
+        duplicate = self.client.post(
+            "/api/subscribe",
+            json={"email": "resident@example.com", "purok_id": "zone-1"},
+        )
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertIn("Already subscribed", duplicate.get_json()["error"])
+
+    def test_subscribe_route_reports_invalid_email_unknown_and_non_purok(self):
+        invalid_email = self.client.post(
+            "/api/subscribe",
+            json={"email": "not-an-email", "purok_id": "zone-1"},
+        )
+        self.assertEqual(invalid_email.status_code, 400)
+        self.assertIn("valid email", invalid_email.get_json()["error"])
+
+        unknown = self.client.post(
+            "/api/subscribe",
+            json={"email": "resident@example.com", "purok_id": "not-a-purok"},
+        )
+        self.assertEqual(unknown.status_code, 404)
+        self.assertIn("Unknown purok", unknown.get_json()["error"])
+
+        barangay = self.client.post(
+            "/api/subscribe",
+            json={"email": "resident@example.com", "purok_id": "tibanga"},
+        )
+        self.assertEqual(barangay.status_code, 400)
+        self.assertIn("Only purok", barangay.get_json()["error"])
+
+    def test_public_unsubscribe_route_deletes_subscription_and_handles_old_tokens(self):
+        token = db.add_subscriber(
+            "resident@example.com", "zone-1", self.database_path
+        )
+        restarted = create_app(self.database_path, self.seed_path, self.config)
+        client = restarted.test_client()
+
+        response = client.get(f"/unsubscribe/{token}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.mimetype, "text/plain")
+        self.assertIn(b"You have been unsubscribed from Tibanga, Zone 1.", response.data)
+        self.assertEqual(db.get_subscribers("zone-1", self.database_path), [])
+        self.assertNotIn(
+            "zone-1",
+            restarted.extensions["water_alert"]["subscribers_by_zone"],
+        )
+
+        repeated = client.get(f"/unsubscribe/{token}")
+        self.assertEqual(repeated.status_code, 200)
+        self.assertIn(b"already unsubscribed", repeated.data)
+
     def test_status_change_requires_login(self):
         response = self.client.post(
             "/api/pipes/tibanga/status",

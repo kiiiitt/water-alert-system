@@ -78,6 +78,15 @@ def _serialize_pipe(pipe: PipeNode) -> dict:
     }
 
 
+def _subscription_area_name(pipe: PipeNode) -> str:
+    names = []
+    current = pipe
+    while current is not None and current.level > 0:
+        names.append(current.name)
+        current = current.parent
+    return ", ".join(reversed(names))
+
+
 def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     app.config.update(
@@ -127,6 +136,55 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     def get_pipes():
         with shared_lock:
             return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
+
+    @app.post("/api/subscribe")
+    def subscribe():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        email = data.get("email")
+        purok_id = data.get("purok_id")
+        if not isinstance(email, str) or not isinstance(purok_id, str):
+            return jsonify({"error": "Email and purok are required"}), 400
+
+        with shared_lock:
+            pipe = pipes.get(purok_id)
+            if pipe is None:
+                return jsonify({"error": "Unknown purok"}), 404
+            if pipe.level != 2:
+                return jsonify({"error": "Only purok pipes can be subscribed to"}), 400
+            try:
+                db.add_subscriber(email, purok_id, database_path)
+            except db.DuplicateSubscriberError as error:
+                return jsonify({"error": str(error)}), 409
+            except ValueError as error:
+                return jsonify({"error": str(error)}), 400
+            normalized_email = email.strip().lower()
+            service.register_subscriber(purok_id, normalized_email)
+            return jsonify({
+                "message": f"Subscribed to {_subscription_area_name(pipe)}",
+                "purok_id": purok_id,
+                "email": normalized_email,
+            }), 201
+
+    @app.get("/unsubscribe/<token>")
+    def unsubscribe(token):
+        with shared_lock:
+            removed = db.remove_subscriber(token, database_path)
+            if removed is None:
+                return "You are already unsubscribed.", 200, {
+                    "Content-Type": "text/plain; charset=utf-8"
+                }
+            purok_id, email = removed
+            service.unregister_subscriber(purok_id, email)
+            pipe = pipes.get(purok_id)
+            area_name = (
+                _subscription_area_name(pipe)
+                if pipe is not None else "this area"
+            )
+            return f"You have been unsubscribed from {area_name}.", 200, {
+                "Content-Type": "text/plain; charset=utf-8"
+            }
 
     @app.get("/api/pipes/<pipe_id>/history")
     def get_pipe_history(pipe_id):
