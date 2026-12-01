@@ -107,6 +107,58 @@ select {
   font-weight: 700;
 }
 
+.history-toggle {
+  margin-top: 0.75rem;
+}
+
+.pipe-history {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #d5e0e1;
+}
+
+.pipe-history[hidden] {
+  display: none;
+}
+
+.history-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(8rem, 1fr)) auto;
+  align-items: end;
+  gap: 0.65rem;
+  margin-bottom: 0.75rem;
+}
+
+.history-clear {
+  min-height: 2.4rem;
+  background: #526a6e;
+}
+
+.history-timeline {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.history-timeline li {
+  margin: 0.55rem 0;
+  color: #435c60;
+}
+
+.history-empty {
+  list-style: none;
+  margin-left: -1.25rem;
+}
+
+.history-more {
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 520px) {
+  .history-controls {
+    grid-template-columns: 1fr;
+  }
+}
+
 .status-form {
   display: grid;
   gap: 0.65rem;

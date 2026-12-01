@@ -44,6 +44,27 @@ function makeCard(pipe) {
   card.append(makeElement("p", "pipe-meta pipe-reason"));
   card.append(makeElement("p", "pipe-meta pipe-eta"));
   card.append(makeElement("p", "pipe-meta pipe-scheduled-start"));
+  const historyButton = makeElement("button", "history-toggle", "View history");
+  historyButton.type = "button";
+  const historyContainer = makeElement("section", "pipe-history");
+  historyContainer.hidden = true;
+  historyButton.addEventListener("click", async () => {
+    if (!historyContainer.hidden) {
+      historyContainer.hidden = true;
+      historyButton.textContent = "View history";
+      return;
+    }
+    historyButton.disabled = true;
+    try {
+      await window.renderHistory(historyContainer, pipe.id);
+      historyButton.textContent = "Hide history";
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      historyButton.disabled = false;
+    }
+  });
+  card.append(historyButton, historyContainer);
   if (isAdmin) card.append(makeStatusForm(pipe));
   return card;
 }
