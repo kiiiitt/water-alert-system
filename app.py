@@ -11,6 +11,7 @@ from core.email_queue import EmailQueue
 from core.log_search import range_query
 from core.state_machine import TRANSITIONS
 from core.tree import PipeNode, build_tree
+from mailer import get_email_mode
 from service import StatusService
 
 
@@ -266,4 +267,5 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
 
 
 if __name__ == "__main__":
+    print(f"Email mode: {get_email_mode().upper()}")
     create_app().run(host="127.0.0.1", use_reloader=False)

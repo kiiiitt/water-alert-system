@@ -21,6 +21,14 @@ class EmailQueueTests(unittest.TestCase):
         queue.enqueue("next")
         self.assertEqual(queue.dequeue(), "next")
 
+    def test_many_items_are_dequeued_in_fifo_order(self):
+        queue = EmailQueue()
+        items = list(range(100))
+        for item in items:
+            queue.enqueue(item)
+        self.assertEqual([queue.dequeue() for _ in items], items)
+        self.assertTrue(queue.is_empty())
+
     def test_dequeue_from_empty_queue_raises(self):
         with self.assertRaisesRegex(IndexError, "empty"):
             EmailQueue().dequeue()

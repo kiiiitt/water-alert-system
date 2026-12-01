@@ -110,7 +110,7 @@ class StatusService:
             kind = "shutdown_scheduled"
         elif from_state == SCHEDULED_SHUTDOWN and target_state == OPEN:
             zone_ids = list(before)
-            kind = "shutdown_cancelled"
+            kind = "shutdown_called_off"
         else:
             zone_ids = [change["purok_id"] for change in changes]
             kind = self._email_kind(target_state)

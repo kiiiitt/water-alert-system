@@ -99,7 +99,7 @@ class StatusServiceTests(unittest.TestCase):
         self.assertIsNone(self.pipes["tibanga"].scheduled_start)
         self.assertEqual(
             [item["kind"] for item in self.queued_items()],
-            ["shutdown_cancelled", "shutdown_cancelled"],
+            ["shutdown_called_off", "shutdown_called_off"],
         )
 
     def test_scheduled_shutdown_closes_manually_with_normal_diff(self):
