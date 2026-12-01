@@ -16,6 +16,7 @@ class DatabaseTests(unittest.TestCase):
         self.write_seed([
             {"id": "city", "name": "City", "level": 0, "parentId": None, "coordinates": []},
             {"id": "zone", "name": "Zone", "level": 2, "parentId": "city", "coordinates": [[1, 2]]},
+            {"id": "zone-2", "name": "Zone 2", "level": 2, "parentId": "city", "coordinates": []},
         ])
 
     def tearDown(self):
@@ -27,10 +28,16 @@ class DatabaseTests(unittest.TestCase):
 
     def test_seed_loads_only_when_pipes_table_is_empty(self):
         db.initialize(self.database_path, self.seed_path)
-        self.assertEqual([pipe["id"] for pipe in db.load_pipes(self.database_path)], ["city", "zone"])
+        self.assertEqual(
+            [pipe["id"] for pipe in db.load_pipes(self.database_path)],
+            ["city", "zone", "zone-2"],
+        )
         self.write_seed([{"id": "replacement", "name": "Replacement", "level": 0}])
         db.initialize(self.database_path, self.seed_path)
-        self.assertEqual([pipe["id"] for pipe in db.load_pipes(self.database_path)], ["city", "zone"])
+        self.assertEqual(
+            [pipe["id"] for pipe in db.load_pipes(self.database_path)],
+            ["city", "zone", "zone-2"],
+        )
 
     def test_save_change_persists_pipe_and_log_together(self):
         db.initialize(self.database_path, self.seed_path)
@@ -77,6 +84,48 @@ class DatabaseTests(unittest.TestCase):
         loaded = db.load_log(self.database_path)
         self.assertEqual([entry["id"] for entry in loaded], [1, 2])
         self.assertEqual(loaded[0]["pipe_id"], "zone")
+
+    def test_subscribers_are_normalized_loaded_and_removed_by_token(self):
+        db.initialize(self.database_path, self.seed_path)
+        token = db.add_subscriber(
+            " Resident@Example.COM ", "zone", self.database_path
+        )
+        self.assertTrue(token)
+        self.assertEqual(
+            db.get_subscribers("zone", self.database_path),
+            ["resident@example.com"],
+        )
+        self.assertEqual(
+            db.load_subscribers(self.database_path),
+            {"zone": ["resident@example.com"]},
+        )
+        self.assertEqual(
+            db.remove_subscriber(token, self.database_path),
+            ("zone", "resident@example.com"),
+        )
+        self.assertEqual(db.get_subscribers("zone", self.database_path), [])
+        self.assertIsNone(db.remove_subscriber(token, self.database_path))
+
+    def test_duplicate_subscriber_pair_is_rejected(self):
+        db.initialize(self.database_path, self.seed_path)
+        db.add_subscriber("resident@example.com", "zone", self.database_path)
+        with self.assertRaisesRegex(ValueError, "Already subscribed"):
+            db.add_subscriber(
+                " Resident@Example.com ", "zone", self.database_path
+            )
+        db.add_subscriber("resident@example.com", "zone-2", self.database_path)
+        self.assertEqual(len(db.get_subscribers("zone", self.database_path)), 1)
+
+    def test_subscriber_email_and_purok_are_validated(self):
+        db.initialize(self.database_path, self.seed_path)
+        with self.assertRaisesRegex(ValueError, "valid email"):
+            db.add_subscriber("resident-at-example", "zone", self.database_path)
+        with self.assertRaisesRegex(ValueError, "Purok"):
+            db.add_subscriber("resident@example.com", " ", self.database_path)
+        with self.assertRaisesRegex(ValueError, "Only purok"):
+            db.add_subscriber("resident@example.com", "city", self.database_path)
+        with self.assertRaisesRegex(ValueError, "Only purok"):
+            db.add_subscriber("resident@example.com", "unknown", self.database_path)
 
 
 if __name__ == "__main__":

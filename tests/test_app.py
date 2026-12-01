@@ -49,6 +49,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual(pipes[0]["allowed_next_states"], ["CLOSED", "SCHEDULED_SHUTDOWN"])
         self.assertFalse(self.client.get("/api/session").get_json()["is_admin"])
 
+    def test_subscribers_are_loaded_into_the_in_memory_index_at_startup(self):
+        db.add_subscriber("resident@example.com", "zone-1", self.database_path)
+        restarted = create_app(self.database_path, self.seed_path, self.config)
+        state = restarted.extensions["water_alert"]
+        self.assertEqual(
+            state["subscribers_by_zone"],
+            {"zone-1": ["resident@example.com"]},
+        )
+        self.assertIs(state["service"].subscribers_by_zone, state["subscribers_by_zone"])
+
     def test_status_change_requires_login(self):
         response = self.client.post(
             "/api/pipes/tibanga/status",

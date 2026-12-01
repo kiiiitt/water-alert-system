@@ -1,8 +1,10 @@
 import json
+import secrets
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
-from typing import Dict, Iterator
+from typing import Dict, Iterator, List, Optional, Tuple
 
 from core.tree import PipeNode
 
@@ -54,6 +56,13 @@ def initialize(database_path=DB_PATH, seed_path=SEED_PATH) -> None:
                 eta TEXT,
                 cause_pipe_id TEXT,
                 admin_id TEXT
+            );
+            CREATE TABLE IF NOT EXISTS subscribers (
+                email TEXT NOT NULL,
+                purok_id TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                unsubscribe_token TEXT NOT NULL UNIQUE,
+                UNIQUE (email, purok_id)
             );
             """
         )
@@ -220,6 +229,87 @@ def load_log(database_path=DB_PATH) -> list:
     with _connection(database_path) as connection:
         rows = connection.execute("SELECT * FROM log ORDER BY id").fetchall()
     return [dict(row) for row in rows]
+
+
+def add_subscriber(email: str, purok_id: str, database_path=DB_PATH) -> str:
+    if not isinstance(email, str) or not isinstance(purok_id, str):
+        raise ValueError("Email and purok are required")
+    email = email.strip().lower()
+    purok_id = purok_id.strip()
+    if "@" not in email or "." not in email:
+        raise ValueError("Enter a valid email address")
+    if not purok_id:
+        raise ValueError("Purok is required")
+
+    token = secrets.token_urlsafe(32)
+    created_at = datetime.now().isoformat(timespec="seconds")
+    with _connection(database_path) as connection:
+        pipe = connection.execute(
+            "SELECT level FROM pipes WHERE id = ?",
+            (purok_id,),
+        ).fetchone()
+        if pipe is None or pipe["level"] != 2:
+            raise ValueError("Only purok pipes can have subscribers")
+        duplicate = connection.execute(
+            "SELECT 1 FROM subscribers WHERE email = ? AND purok_id = ?",
+            (email, purok_id),
+        ).fetchone()
+        if duplicate is not None:
+            raise ValueError("Already subscribed to this purok")
+        try:
+            connection.execute(
+                """
+                INSERT INTO subscribers (email, purok_id, created_at, unsubscribe_token)
+                VALUES (?, ?, ?, ?)
+                """,
+                (email, purok_id, created_at, token),
+            )
+        except sqlite3.IntegrityError as error:
+            duplicate = connection.execute(
+                "SELECT 1 FROM subscribers WHERE email = ? AND purok_id = ?",
+                (email, purok_id),
+            ).fetchone()
+            if duplicate is not None:
+                raise ValueError("Already subscribed to this purok") from error
+            raise
+    return token
+
+
+def get_subscribers(purok_id: str, database_path=DB_PATH) -> List[str]:
+    with _connection(database_path) as connection:
+        rows = connection.execute(
+            "SELECT email FROM subscribers WHERE purok_id = ? ORDER BY rowid",
+            (purok_id,),
+        ).fetchall()
+    return [row["email"] for row in rows]
+
+
+def load_subscribers(database_path=DB_PATH) -> Dict[str, List[str]]:
+    with _connection(database_path) as connection:
+        rows = connection.execute(
+            "SELECT purok_id, email FROM subscribers ORDER BY rowid"
+        ).fetchall()
+    subscribers_by_purok: Dict[str, List[str]] = {}
+    for row in rows:
+        subscribers_by_purok.setdefault(row["purok_id"], []).append(row["email"])
+    return subscribers_by_purok
+
+
+def remove_subscriber(
+    token: str, database_path=DB_PATH
+) -> Optional[Tuple[str, str]]:
+    with _connection(database_path) as connection:
+        row = connection.execute(
+            "SELECT purok_id, email FROM subscribers WHERE unsubscribe_token = ?",
+            (token,),
+        ).fetchone()
+        if row is None:
+            return None
+        connection.execute(
+            "DELETE FROM subscribers WHERE unsubscribe_token = ?",
+            (token,),
+        )
+    return row["purok_id"], row["email"]
 
 
 def clear_log(database_path=DB_PATH) -> None:

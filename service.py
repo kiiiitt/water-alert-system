@@ -42,6 +42,26 @@ class StatusService:
             if pipe.parent is None:
                 compute_subtree(pipe, FULL, None)
 
+    def register_subscriber(self, purok_id: str, email: str) -> None:
+        pipe = self.pipes.get(purok_id)
+        if pipe is None or pipe.level != LEVEL_2:
+            raise ValueError("Only purok pipes can have subscribers")
+        email = email.strip().lower()
+        subscribers = self.subscribers_by_zone.setdefault(purok_id, [])
+        if email in subscribers:
+            raise ValueError("Already subscribed to this purok")
+        subscribers.append(email)
+
+    def unregister_subscriber(self, purok_id: str, email: str) -> None:
+        subscribers = self.subscribers_by_zone.get(purok_id)
+        if subscribers is None:
+            return
+        normalized_email = email.strip().lower()
+        if normalized_email in subscribers:
+            subscribers.remove(normalized_email)
+        if not subscribers:
+            self.subscribers_by_zone.pop(purok_id, None)
+
     def change_pipe_status(
         self,
         pipe_id: str,

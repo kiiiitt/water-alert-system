@@ -37,6 +37,21 @@ class StatusServiceTests(unittest.TestCase):
             items.append(self.queue.dequeue())
         return items
 
+    def test_subscriber_index_updates_and_only_accepts_puroks(self):
+        self.service.register_subscriber("zone-1", " Resident@Example.com ")
+        self.assertEqual(
+            self.subscribers["zone-1"],
+            ["one@example.com", "resident@example.com"],
+        )
+        with self.assertRaisesRegex(ValueError, "Only purok"):
+            self.service.register_subscriber("tibanga", "resident@example.com")
+        self.service.unregister_subscriber("zone-1", "RESIDENT@example.com")
+        self.assertEqual(self.subscribers["zone-1"], ["one@example.com"])
+        self.subscribers["zone-2"].clear()
+        self.service.register_subscriber("zone-2", "resident@example.com")
+        self.service.unregister_subscriber("zone-2", "resident@example.com")
+        self.assertNotIn("zone-2", self.subscribers)
+
     def test_closing_branch_diffs_and_notifies_only_affected_zones(self):
         changes = self.service.change_pipe_status("tibanga", CLOSED, "Main repair")
         self.assertEqual([change["purok_id"] for change in changes], ["zone-1", "zone-2"])

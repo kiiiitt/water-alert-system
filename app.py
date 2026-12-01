@@ -102,13 +102,15 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     log_entries_by_pipe = {}
     for entry in log_entries:
         log_entries_by_pipe.setdefault(entry["pipe_id"], []).append(entry)
+    subscribers_by_zone = db.load_subscribers(database_path)
     email_queue = EmailQueue()
-    service = StatusService(pipes, {}, email_queue, log_entries)
+    service = StatusService(pipes, subscribers_by_zone, email_queue, log_entries)
     shared_lock = Lock()
     app.extensions["water_alert"] = {
         "pipes": pipes,
         "log_entries": log_entries,
         "log_entries_by_pipe": log_entries_by_pipe,
+        "subscribers_by_zone": subscribers_by_zone,
         "email_queue": email_queue,
         "service": service,
         "lock": shared_lock,
