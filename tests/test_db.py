@@ -56,6 +56,28 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(stored_pipe["coordinates"], [[1, 2]])
         self.assertEqual(db.load_log(self.database_path), [entry])
 
+    def test_append_log_returns_id_and_loads_in_id_order(self):
+        db.initialize(self.database_path, self.seed_path)
+        second = {
+            "timestamp": "2026-01-01T01:00:00",
+            "pipe_id": "zone",
+            "from_state": "CLOSED",
+            "to_state": "OPEN",
+        }
+        first = {
+            "timestamp": "2026-01-01T00:00:00",
+            "pipe_id": "zone",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }
+        first_id = db.append_log(first, self.database_path)
+        second_id = db.append_log(second, self.database_path)
+        self.assertEqual(first_id, 1)
+        self.assertEqual(second_id, 2)
+        loaded = db.load_log(self.database_path)
+        self.assertEqual([entry["id"] for entry in loaded], [1, 2])
+        self.assertEqual(loaded[0]["pipe_id"], "zone")
+
 
 if __name__ == "__main__":
     unittest.main()

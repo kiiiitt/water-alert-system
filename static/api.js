@@ -12,8 +12,10 @@ const list = document.querySelector("#pipe-list");
 const message = document.querySelector("#message");
 const loginForm = document.querySelector("#login-form");
 const adminToggle = document.querySelector("#admin-toggle");
+let clearHistoryButton = null;
 let isAdmin = false;
 let rendered = false;
+let devMode = false;
 
 async function request(url, options = {}) {
   const response = await fetch(url, {
@@ -44,6 +46,27 @@ function makeCard(pipe) {
   card.append(makeElement("p", "pipe-meta pipe-reason"));
   card.append(makeElement("p", "pipe-meta pipe-eta"));
   card.append(makeElement("p", "pipe-meta pipe-scheduled-start"));
+  const historyButton = makeElement("button", "history-toggle", "View history");
+  historyButton.type = "button";
+  const historyContainer = makeElement("section", "pipe-history");
+  historyContainer.hidden = true;
+  historyButton.addEventListener("click", async () => {
+    if (!historyContainer.hidden) {
+      historyContainer.hidden = true;
+      historyButton.textContent = "View history";
+      return;
+    }
+    historyButton.disabled = true;
+    try {
+      await window.renderHistory(historyContainer, pipe.id);
+      historyButton.textContent = "Hide history";
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      historyButton.disabled = false;
+    }
+  });
+  card.append(historyButton, historyContainer);
   if (isAdmin) card.append(makeStatusForm(pipe));
   return card;
 }
@@ -255,8 +278,30 @@ async function refresh(force = false) {
     ]);
     const changedAdmin = isAdmin !== sessionInfo.is_admin;
     isAdmin = sessionInfo.is_admin;
+    devMode = sessionInfo.dev_mode;
     adminToggle.textContent = isAdmin ? "Log out" : "Admin login";
     loginForm.hidden = isAdmin || loginForm.hidden;
+    if (isAdmin && devMode && !clearHistoryButton) {
+      clearHistoryButton = makeElement("button", "clear-history", "Clear history");
+      clearHistoryButton.type = "button";
+      clearHistoryButton.addEventListener("click", async () => {
+        if (!window.confirm("Clear all pipe history?")) return;
+        clearHistoryButton.disabled = true;
+        try {
+          await request("/api/admin/clear-history", { method: "POST" });
+          message.textContent = "History cleared.";
+          await refresh(true);
+        } catch (error) {
+          message.textContent = error.message;
+        } finally {
+          clearHistoryButton.disabled = false;
+        }
+      });
+      document.querySelector("main").prepend(clearHistoryButton);
+    } else if ((!isAdmin || !devMode) && clearHistoryButton) {
+      clearHistoryButton.remove();
+      clearHistoryButton = null;
+    }
     renderPipes(pipes, force || changedAdmin || !rendered);
   } catch (error) {
     message.textContent = error.message;

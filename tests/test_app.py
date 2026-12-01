@@ -76,6 +76,12 @@ class AppTests(unittest.TestCase):
         }
         self.assertEqual(persisted["tibanga"]["state"], "CLOSED")
         self.assertEqual(persisted["zone-2"]["effective"], NO_WATER)
+        restarted_state = restarted.extensions["water_alert"]
+        self.assertEqual(len(restarted_state["log_entries"]), 1)
+        self.assertEqual(
+            len(restarted_state["log_entries_by_pipe"]["tibanga"]),
+            1,
+        )
 
     def test_bad_transition_is_reported_without_persistence(self):
         self.login()
@@ -88,6 +94,136 @@ class AppTests(unittest.TestCase):
         self.assertEqual(db.load_log(self.database_path), [])
         pipes = {pipe["id"]: pipe for pipe in db.load_pipes(self.database_path)}
         self.assertEqual(pipes["tibanga"]["state"], "OPEN")
+
+    def test_same_status_save_logs_one_entry_but_exact_repeat_logs_nothing(self):
+        self.login()
+        first = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Repair"},
+        )
+        self.assertEqual(first.status_code, 200)
+
+        updated = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Crew on site"},
+        )
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(len(db.load_log(self.database_path)), 2)
+
+        repeat = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Crew on site"},
+        )
+        self.assertEqual(repeat.status_code, 200)
+        self.assertEqual(repeat.get_json()["changes"], [])
+        self.assertEqual(len(db.load_log(self.database_path)), 2)
+
+    def test_public_history_route_filters_by_dates_and_returns_newest_first(self):
+        db.append_log({
+            "timestamp": "2026-12-01T09:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "CLOSED",
+            "to_state": "UNDER_REPAIR",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "UNDER_REPAIR",
+            "to_state": "AWAITING_LEAK_TEST",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-03T08:00:00",
+            "pipe_id": "zone-1",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+        restarted = create_app(self.database_path, self.seed_path, self.config)
+        client = restarted.test_client()
+
+        all_entries = client.get("/api/pipes/tibanga/history").get_json()
+        self.assertEqual(
+            [entry["id"] for entry in all_entries],
+            [3, 2, 1],
+        )
+
+        december_2 = client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"from": "2026-12-02", "to": "2026-12-02"},
+        ).get_json()
+        self.assertEqual([entry["id"] for entry in december_2], [3, 2])
+
+        end_before_entries = client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"to": "2026-11-30"},
+        ).get_json()
+        self.assertEqual(end_before_entries, [])
+
+    def test_history_route_rejects_unknown_pipe_and_bad_dates(self):
+        unknown = self.client.get("/api/pipes/not-real/history")
+        self.assertEqual(unknown.status_code, 404)
+        bad = self.client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"from": "tomorrow"},
+        )
+        self.assertEqual(bad.status_code, 400)
+
+    def test_clear_history_requires_admin_and_dev_mode(self):
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+
+        unauthorized = self.client.post("/api/admin/clear-history")
+        self.assertEqual(unauthorized.status_code, 401)
+
+        self.login()
+        disabled = self.client.post("/api/admin/clear-history")
+        self.assertEqual(disabled.status_code, 403)
+        self.assertEqual(len(db.load_log(self.database_path)), 1)
+
+    def test_dev_clear_history_empties_database_and_in_memory_lists(self):
+        dev_config = dict(self.config)
+        dev_config["DEV_MODE"] = "on"
+        dev_app = create_app(self.database_path, self.seed_path, dev_config)
+        dev_client = dev_app.test_client()
+        dev_client.post("/api/login", json={
+            "username": "admin",
+            "password": "test-password",
+        })
+
+        dev_client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Repair"},
+        )
+        dev_state = dev_app.extensions["water_alert"]
+        self.assertEqual(len(dev_state["log_entries"]), 1)
+        self.assertEqual(len(dev_state["log_entries_by_pipe"]["tibanga"]), 1)
+
+        cleared = dev_client.post("/api/admin/clear-history")
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json(), {"cleared": True})
+        self.assertEqual(db.load_log(self.database_path), [])
+        self.assertEqual(dev_state["log_entries"], [])
+        self.assertEqual(dev_state["log_entries_by_pipe"], {})
+        self.assertEqual(
+            dev_client.get("/api/pipes/tibanga/history").get_json(),
+            [],
+        )
+        pipe_states = dev_app.extensions["water_alert"]["pipes"]
+        self.assertEqual(pipe_states["tibanga"].state, "CLOSED")
+
+        restarted = create_app(self.database_path, self.seed_path, dev_config)
+        restarted_state = restarted.extensions["water_alert"]
+        self.assertEqual(restarted_state["log_entries"], [])
+        self.assertEqual(restarted_state["log_entries_by_pipe"], {})
 
     def test_bad_optional_field_is_reported_without_persistence(self):
         self.login()
