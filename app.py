@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 import db
 from core.email_queue import EmailQueue
+from core.log_search import range_query
 from core.state_machine import TRANSITIONS
 from core.tree import PipeNode, build_tree
 from service import StatusService
@@ -31,6 +32,26 @@ def _normalize_datetime_local(value, field_name):
     if normalized != value:
         raise ValueError(f"{field_name} must use the date and time picker format.")
     return normalized
+
+
+def _normalize_history_bound(value, end):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        raise ValueError("History dates must be text.")
+    if len(value) == 10:
+        try:
+            datetime.strptime(value, "%Y-%m-%d")
+        except ValueError as error:
+            raise ValueError("Use YYYY-MM-DD for history dates.") from error
+        return f"{value}T23:59:59" if end else f"{value}T00:00:00"
+    for date_format in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"):
+        try:
+            parsed = datetime.strptime(value, date_format)
+            return parsed.strftime("%Y-%m-%dT%H:%M:%S")
+        except ValueError:
+            continue
+    raise ValueError("Use YYYY-MM-DD or YYYY-MM-DDTHH:MM for history bounds.")
 
 
 def _serialize_pipe(pipe: PipeNode) -> dict:
@@ -97,6 +118,28 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     def get_pipes():
         with shared_lock:
             return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
+
+    @app.get("/api/pipes/<pipe_id>/history")
+    def get_pipe_history(pipe_id):
+        with shared_lock:
+            if pipe_id not in pipes:
+                return jsonify({"error": "Pipe not found"}), 404
+            try:
+                start_ts = _normalize_history_bound(request.args.get("from"), False)
+                end_ts = _normalize_history_bound(request.args.get("to"), True)
+            except ValueError as error:
+                return jsonify({"error": str(error)}), 400
+            entries = range_query(
+                log_entries_by_pipe.get(pipe_id, []),
+                start_ts,
+                end_ts,
+            )
+            newest_first = sorted(
+                entries,
+                key=lambda entry: (entry["timestamp"], entry["id"]),
+                reverse=True,
+            )
+            return jsonify(newest_first)
 
     @app.get("/api/session")
     def get_session():

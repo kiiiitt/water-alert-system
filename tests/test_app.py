@@ -118,6 +118,61 @@ class AppTests(unittest.TestCase):
         self.assertEqual(repeat.get_json()["changes"], [])
         self.assertEqual(len(db.load_log(self.database_path)), 2)
 
+    def test_public_history_route_filters_by_dates_and_returns_newest_first(self):
+        db.append_log({
+            "timestamp": "2026-12-01T09:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "CLOSED",
+            "to_state": "UNDER_REPAIR",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-02T10:00:00",
+            "pipe_id": "tibanga",
+            "from_state": "UNDER_REPAIR",
+            "to_state": "AWAITING_LEAK_TEST",
+        }, self.database_path)
+        db.append_log({
+            "timestamp": "2026-12-03T08:00:00",
+            "pipe_id": "zone-1",
+            "from_state": "OPEN",
+            "to_state": "CLOSED",
+        }, self.database_path)
+        restarted = create_app(self.database_path, self.seed_path, self.config)
+        client = restarted.test_client()
+
+        all_entries = client.get("/api/pipes/tibanga/history").get_json()
+        self.assertEqual(
+            [entry["id"] for entry in all_entries],
+            [3, 2, 1],
+        )
+
+        december_2 = client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"from": "2026-12-02", "to": "2026-12-02"},
+        ).get_json()
+        self.assertEqual([entry["id"] for entry in december_2], [3, 2])
+
+        end_before_entries = client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"to": "2026-11-30"},
+        ).get_json()
+        self.assertEqual(end_before_entries, [])
+
+    def test_history_route_rejects_unknown_pipe_and_bad_dates(self):
+        unknown = self.client.get("/api/pipes/not-real/history")
+        self.assertEqual(unknown.status_code, 404)
+        bad = self.client.get(
+            "/api/pipes/tibanga/history",
+            query_string={"from": "tomorrow"},
+        )
+        self.assertEqual(bad.status_code, 400)
+
     def test_bad_optional_field_is_reported_without_persistence(self):
         self.login()
         response = self.client.post(
