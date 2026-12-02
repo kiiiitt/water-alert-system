@@ -301,6 +301,23 @@ def load_subscribers(database_path=DB_PATH) -> Dict[str, List[str]]:
     return subscribers_by_purok
 
 
+def load_subscriber_tokens(database_path=DB_PATH) -> Dict[str, Dict[str, str]]:
+    with _connection(database_path) as connection:
+        rows = connection.execute(
+            """
+            SELECT purok_id, email, unsubscribe_token
+            FROM subscribers
+            ORDER BY rowid
+            """
+        ).fetchall()
+    tokens_by_purok: Dict[str, Dict[str, str]] = {}
+    for row in rows:
+        tokens_by_purok.setdefault(row["purok_id"], {})[row["email"]] = (
+            row["unsubscribe_token"]
+        )
+    return tokens_by_purok
+
+
 def remove_subscriber(
     token: str, database_path=DB_PATH
 ) -> Optional[Tuple[str, str]]:

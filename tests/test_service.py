@@ -2,6 +2,7 @@ import unittest
 
 from core.email_queue import EmailQueue
 from core.state_machine import (
+    AWAITING_LEAK_TEST,
     CLOSED,
     OPEN,
     PARTIALLY_OPEN,
@@ -27,9 +28,20 @@ class StatusServiceTests(unittest.TestCase):
             "zone-2": ["two@example.com"],
             "sanmiguel-zone-1": ["other@example.com"],
         }
+        self.unsubscribe_tokens = {
+            "zone-1": {"one@example.com": "token-one"},
+            "zone-2": {"two@example.com": "token-two"},
+            "sanmiguel-zone-1": {"other@example.com": "token-other"},
+        }
         self.queue = EmailQueue()
         self.log = []
-        self.service = StatusService(self.pipes, self.subscribers, self.queue, self.log)
+        self.service = StatusService(
+            self.pipes,
+            self.subscribers,
+            self.queue,
+            self.log,
+            self.unsubscribe_tokens,
+        )
 
     def queued_items(self):
         items = []
@@ -38,26 +50,35 @@ class StatusServiceTests(unittest.TestCase):
         return items
 
     def test_subscriber_index_updates_and_only_accepts_puroks(self):
-        self.service.register_subscriber("zone-1", " Resident@Example.com ")
+        self.service.register_subscriber(
+            "zone-1", " Resident@Example.com ", "token-resident"
+        )
         self.assertEqual(
             self.subscribers["zone-1"],
             ["one@example.com", "resident@example.com"],
         )
         with self.assertRaisesRegex(ValueError, "Only purok"):
-            self.service.register_subscriber("tibanga", "resident@example.com")
+            self.service.register_subscriber(
+                "tibanga", "resident@example.com", "token-invalid"
+            )
         self.service.unregister_subscriber("zone-1", "RESIDENT@example.com")
         self.assertEqual(self.subscribers["zone-1"], ["one@example.com"])
-        self.subscribers["zone-2"].clear()
-        self.service.register_subscriber("zone-2", "resident@example.com")
+        self.service.unregister_subscriber("zone-2", "two@example.com")
+        self.service.register_subscriber(
+            "zone-2", "resident@example.com", "token-resident"
+        )
         self.service.unregister_subscriber("zone-2", "resident@example.com")
         self.assertNotIn("zone-2", self.subscribers)
+        self.assertNotIn("zone-2", self.unsubscribe_tokens)
 
     def test_closing_branch_diffs_and_notifies_only_affected_zones(self):
         changes = self.service.change_pipe_status("tibanga", CLOSED, "Main repair")
         self.assertEqual([change["purok_id"] for change in changes], ["zone-1", "zone-2"])
         items = self.queued_items()
-        self.assertEqual([item["to"] for item in items], ["one@example.com", "two@example.com"])
-        self.assertEqual(items[0]["cause_pipe_id"], "tibanga")
+        self.assertEqual([item[0] for item in items], ["one@example.com", "two@example.com"])
+        self.assertIn("Cause: Tibanga.", items[0][2])
+        self.assertIn("/unsubscribe/token-one", items[0][2])
+        self.assertIn("Zone 1", items[0][2])
         self.assertEqual(self.log[0]["from_state"], OPEN)
         self.assertEqual(self.log[0]["to_state"], CLOSED)
 
@@ -69,9 +90,13 @@ class StatusServiceTests(unittest.TestCase):
         self.assertTrue(self.queue.is_empty())
 
     def test_exact_repeat_is_a_no_op(self):
-        self.service.change_pipe_status("tibanga", CLOSED, "Repair", eta="Friday")
+        self.service.change_pipe_status(
+            "tibanga", CLOSED, "Repair", eta="2026-12-03T18:00:00"
+        )
         self.queued_items()
-        changes = self.service.change_pipe_status("tibanga", CLOSED, "Repair", eta="Friday")
+        changes = self.service.change_pipe_status(
+            "tibanga", CLOSED, "Repair", eta="2026-12-03T18:00:00"
+        )
         self.assertEqual(changes, [])
         self.assertEqual(len(self.log), 1)
         self.assertTrue(self.queue.is_empty())
@@ -80,54 +105,70 @@ class StatusServiceTests(unittest.TestCase):
         self.service.change_pipe_status("tibanga", CLOSED, "Leak")
         self.queued_items()
         changes = self.service.change_pipe_status(
-            "tibanga", UNDER_REPAIR, "Crew repairing", eta="Friday"
+            "tibanga", UNDER_REPAIR, "Crew repairing", eta="2026-12-03T18:00:00"
         )
         self.assertEqual(len(changes), 2)
         self.assertTrue(all(change["before"][0] == NO_WATER for change in changes))
         items = self.queued_items()
-        self.assertEqual([item["kind"] for item in items], ["under_repair", "under_repair"])
-        self.assertEqual(items[0]["eta"], "Friday")
+        self.assertEqual(
+            [item[1] for item in items],
+            ["Water service under repair", "Water service under repair"],
+        )
+        self.assertIn("Dec 3, 2026, 6:00 PM", items[0][2])
 
         changes = self.service.change_pipe_status(
-            "tibanga", UNDER_REPAIR, "Crew repairing", eta="Saturday"
+            "tibanga", UNDER_REPAIR, "Crew repairing", eta="2026-12-04T18:00:00"
         )
         self.assertEqual(len(changes), 2)
-        self.assertEqual(self.queued_items()[0]["eta"], "Saturday")
+        self.assertIn("Dec 4, 2026, 6:00 PM", self.queued_items()[0][2])
 
     def test_scheduled_shutdown_and_cancellation_notify_without_status_diff(self):
         scheduled = self.service.change_pipe_status(
             "tibanga", SCHEDULED_SHUTDOWN, "Valve work",
-            eta="Friday", scheduled_start="Thursday",
+            eta="2026-12-05T18:00:00", scheduled_start="2026-12-05T14:00:00",
         )
         self.assertEqual(scheduled, [])
         self.assertEqual(self.pipes["zone-1"].effective, FULL)
         self.assertEqual(
-            [item["kind"] for item in self.queued_items()],
-            ["shutdown_scheduled", "shutdown_scheduled"],
+            [item[1] for item in self.queued_items()],
+            ["Planned water shutdown scheduled"] * 2,
         )
 
+        rescheduled = self.service.change_pipe_status(
+            "tibanga", SCHEDULED_SHUTDOWN, "Valve work delayed",
+            eta="2026-12-06T18:00:00", scheduled_start="2026-12-06T14:00:00",
+        )
+        self.assertEqual(rescheduled, [])
+        rescheduled_emails = self.queued_items()
+        self.assertEqual(
+            [item[1] for item in rescheduled_emails],
+            ["Planned water shutdown scheduled"] * 2,
+        )
+        self.assertIn("Dec 6, 2026, 2:00 PM", rescheduled_emails[0][2])
+
         cancelled = self.service.change_pipe_status(
-            "tibanga", OPEN, "Cancelled", eta="Friday", scheduled_start="Thursday"
+            "tibanga", OPEN, "Cancelled",
+            eta="2026-12-06T18:00:00", scheduled_start="2026-12-06T14:00:00"
         )
         self.assertEqual(cancelled, [])
         self.assertIsNone(self.pipes["tibanga"].eta)
         self.assertIsNone(self.pipes["tibanga"].scheduled_start)
         self.assertEqual(
-            [item["kind"] for item in self.queued_items()],
-            ["shutdown_called_off", "shutdown_called_off"],
+            [item[1] for item in self.queued_items()],
+            ["Planned water shutdown called off"] * 2,
         )
 
     def test_scheduled_shutdown_closes_manually_with_normal_diff(self):
         self.service.change_pipe_status(
             "tibanga", SCHEDULED_SHUTDOWN, "Valve work",
-            eta="Friday", scheduled_start="Thursday",
+            eta="2026-12-05T18:00:00", scheduled_start="2026-12-05T14:00:00",
         )
         self.queued_items()
         changes = self.service.change_pipe_status("tibanga", CLOSED, "Work started")
         self.assertEqual(len(changes), 2)
         self.assertEqual(
-            [item["kind"] for item in self.queued_items()],
-            ["closed", "closed"],
+            [item[1] for item in self.queued_items()],
+            ["Water service closed"] * 2,
         )
 
     def test_change_below_closed_ancestor_logs_without_notifying(self):
@@ -149,13 +190,20 @@ class StatusServiceTests(unittest.TestCase):
         )
         self.assertEqual(self.pipes["zone-1"].partial_level, LEVEL_3)
         self.assertEqual(self.pipes["zone-1"].effective, LEVEL_3)
-        self.queued_items()
+        self.assertEqual(
+            self.queued_items()[0][1],
+            "Water service partially restored",
+        )
 
         self.service.change_pipe_status(
             "zone-1", PARTIALLY_OPEN, "Fully open", level_or_turns=34
         )
         self.assertEqual(self.pipes["zone-1"].state, OPEN)
         self.assertEqual(self.pipes["zone-1"].effective, FULL)
+        self.assertEqual(
+            self.queued_items()[0][1],
+            "Water service fully operational",
+        )
 
     def test_reason_only_change_logs_without_email(self):
         self.service.change_pipe_status("tibanga", CLOSED, "Old reason")
@@ -163,6 +211,28 @@ class StatusServiceTests(unittest.TestCase):
         changes = self.service.change_pipe_status("tibanga", CLOSED, "New reason")
         self.assertEqual(changes, [])
         self.assertEqual(len(self.log), 2)
+        self.assertTrue(self.queue.is_empty())
+
+    def test_leak_test_failure_uses_specific_message_kind(self):
+        self.service.change_pipe_status("tibanga", CLOSED, "Leak")
+        self.queued_items()
+        self.service.change_pipe_status(
+            "tibanga", UNDER_REPAIR, "Crew repairing", eta="2026-12-03T18:00:00"
+        )
+        self.queued_items()
+        self.service.change_pipe_status(
+            "tibanga", AWAITING_LEAK_TEST, "Testing", eta="2026-12-03T19:00:00"
+        )
+        self.queued_items()
+        self.service.change_pipe_status(
+            "tibanga", UNDER_REPAIR, "Test failed", eta="2026-12-04T18:00:00"
+        )
+        items = self.queued_items()
+        self.assertEqual(items[0][1], "Leak test failed; repairs continue")
+
+    def test_unsubscribed_addresses_get_no_email(self):
+        self.service.unregister_subscriber("zone-1", "one@example.com")
+        self.service.change_pipe_status("zone-1", CLOSED, "Leak")
         self.assertTrue(self.queue.is_empty())
 
     def test_invalid_partial_turns_do_not_mutate_pipe(self):

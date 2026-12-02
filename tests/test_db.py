@@ -100,10 +100,15 @@ class DatabaseTests(unittest.TestCase):
             {"zone": ["resident@example.com"]},
         )
         self.assertEqual(
+            db.load_subscriber_tokens(self.database_path),
+            {"zone": {"resident@example.com": token}},
+        )
+        self.assertEqual(
             db.remove_subscriber(token, self.database_path),
             ("zone", "resident@example.com"),
         )
         self.assertEqual(db.get_subscribers("zone", self.database_path), [])
+        self.assertEqual(db.load_subscriber_tokens(self.database_path), {})
         self.assertIsNone(db.remove_subscriber(token, self.database_path))
 
     def test_duplicate_subscriber_pair_is_rejected(self):

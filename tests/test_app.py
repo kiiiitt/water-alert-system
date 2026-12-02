@@ -53,9 +53,14 @@ class AppTests(unittest.TestCase):
         db.add_subscriber("resident@example.com", "zone-1", self.database_path)
         restarted = create_app(self.database_path, self.seed_path, self.config)
         state = restarted.extensions["water_alert"]
+        loaded_tokens = db.load_subscriber_tokens(self.database_path)
         self.assertEqual(
             state["subscribers_by_zone"],
             {"zone-1": ["resident@example.com"]},
+        )
+        self.assertEqual(
+            state["unsubscribe_tokens_by_zone"],
+            loaded_tokens,
         )
         self.assertIs(state["service"].subscribers_by_zone, state["subscribers_by_zone"])
 
@@ -72,6 +77,10 @@ class AppTests(unittest.TestCase):
         self.assertEqual(
             self.app.extensions["water_alert"]["subscribers_by_zone"]["zone-1"],
             ["resident@example.com"],
+        )
+        self.assertIn(
+            "resident@example.com",
+            self.app.extensions["water_alert"]["unsubscribe_tokens_by_zone"]["zone-1"],
         )
         self.assertIn("Tibanga, Zone 1", response.get_json()["message"])
 
@@ -158,6 +167,34 @@ class AppTests(unittest.TestCase):
             len(restarted_state["log_entries_by_pipe"]["tibanga"]),
             1,
         )
+
+    def test_status_change_queues_send_ready_message_after_database_save(self):
+        subscribed = self.client.post(
+            "/api/subscribe",
+            json={"email": "resident@example.com", "purok_id": "zone-1"},
+        )
+        self.assertEqual(subscribed.status_code, 201)
+        token = db.load_subscriber_tokens(self.database_path)["zone-1"][
+            "resident@example.com"
+        ]
+        self.login()
+
+        response = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Main repair"},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(db.load_pipes(self.database_path)[1]["state"], "CLOSED")
+
+        email_queue = self.app.extensions["water_alert"]["email_queue"]
+        self.assertFalse(email_queue.is_empty())
+        recipient, subject, body = email_queue.dequeue()
+        self.assertEqual(recipient, "resident@example.com")
+        self.assertEqual(subject, "Water service closed")
+        self.assertIn("Zone 1", body)
+        self.assertIn("Cause: Tibanga.", body)
+        self.assertIn(f"/unsubscribe/{token}", body)
+        self.assertTrue(email_queue.is_empty())
 
     def test_bad_transition_is_reported_without_persistence(self):
         self.login()

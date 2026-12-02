@@ -8,6 +8,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 import db
 from core.email_queue import EmailQueue
+from core.email_worker import start_email_worker
 from core.log_search import range_query
 from core.state_machine import TRANSITIONS
 from core.tree import PipeNode, build_tree
@@ -112,14 +113,22 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     for entry in log_entries:
         log_entries_by_pipe.setdefault(entry["pipe_id"], []).append(entry)
     subscribers_by_zone = db.load_subscribers(database_path)
+    unsubscribe_tokens_by_zone = db.load_subscriber_tokens(database_path)
     email_queue = EmailQueue()
-    service = StatusService(pipes, subscribers_by_zone, email_queue, log_entries)
+    service = StatusService(
+        pipes,
+        subscribers_by_zone,
+        email_queue,
+        log_entries,
+        unsubscribe_tokens_by_zone,
+    )
     shared_lock = Lock()
     app.extensions["water_alert"] = {
         "pipes": pipes,
         "log_entries": log_entries,
         "log_entries_by_pipe": log_entries_by_pipe,
         "subscribers_by_zone": subscribers_by_zone,
+        "unsubscribe_tokens_by_zone": unsubscribe_tokens_by_zone,
         "email_queue": email_queue,
         "service": service,
         "lock": shared_lock,
@@ -154,13 +163,17 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
             if pipe.level != 2:
                 return jsonify({"error": "Only purok pipes can be subscribed to"}), 400
             try:
-                db.add_subscriber(email, purok_id, database_path)
+                unsubscribe_token = db.add_subscriber(
+                    email, purok_id, database_path
+                )
             except db.DuplicateSubscriberError as error:
                 return jsonify({"error": str(error)}), 409
             except ValueError as error:
                 return jsonify({"error": str(error)}), 400
             normalized_email = email.strip().lower()
-            service.register_subscriber(purok_id, normalized_email)
+            service.register_subscriber(
+                purok_id, normalized_email, unsubscribe_token
+            )
             return jsonify({
                 "message": f"Subscribed to {_subscription_area_name(pipe)}",
                 "purok_id": purok_id,
@@ -311,6 +324,7 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
                     scheduled_start=scheduled_start,
                     level_or_turns=level_or_turns,
                     admin_id=session.get("admin_id"),
+                    defer_emails=True,
                 )
             except ValueError as error:
                 return jsonify({"error": str(error)}), 400
@@ -318,6 +332,12 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
                 entry = log_entries[-1]
                 db.save_change(pipe, entry, database_path)
                 log_entries_by_pipe.setdefault(pipe_id, []).append(entry)
+                service.queue_change_emails(
+                    pipe_id,
+                    entry["from_state"],
+                    entry["to_state"],
+                    changes,
+                )
             return jsonify({
                 "changes": changes,
                 "pipes": [_serialize_pipe(item) for item in pipes.values()],
@@ -328,4 +348,13 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
 
 if __name__ == "__main__":
     print(f"Email mode: {get_email_mode().upper()}")
-    create_app().run(host="127.0.0.1", use_reloader=False)
+    application = create_app()
+    worker_thread, worker_stop = start_email_worker(
+        application.extensions["water_alert"]["email_queue"],
+        application.extensions["water_alert"]["lock"],
+    )
+    try:
+        application.run(host="127.0.0.1", use_reloader=False)
+    finally:
+        worker_stop.set()
+        worker_thread.join(timeout=1)
