@@ -93,7 +93,14 @@ function loadSavedSubscriptions() {
     if (
       !Array.isArray(subscriptions)
       || subscriptions.some(
-        (subscription) => !subscription || typeof subscription.purok_id !== "string"
+        (subscription) => (
+          !subscription
+          || typeof subscription.purok_id !== "string"
+          || (
+            subscription.unsubscribe_token !== undefined
+            && typeof subscription.unsubscribe_token !== "string"
+          )
+        )
       )
     ) {
       throw new Error("Saved subscriptions have an invalid format.");
@@ -107,21 +114,77 @@ function loadSavedSubscriptions() {
 }
 
 function renderSubscriptionStatus() {
-  const statuses = savedSubscriptions.map((subscription) => {
+  subscriptionStatus.replaceChildren();
+  for (const subscription of savedSubscriptions) {
     const purok = currentPipes.find((pipe) => pipe.id === subscription.purok_id);
     const barangay = purok
       ? currentPipes.find((pipe) => pipe.id === purok.parent_id)
       : null;
-    if (!purok || !barangay) return null;
-    return `Subscribed to Barangay ${barangay.name}, Purok ${purok.name}`;
-  }).filter(Boolean);
-  if (subscriptionStatusError) statuses.push(subscriptionStatusError);
-  subscriptionStatus.textContent = statuses.join("; ");
-  subscriptionStatus.hidden = !statuses.length;
+    if (!purok || !barangay) continue;
+
+    const status = makeElement(
+      "div",
+      "subscription-status-item",
+      `Subscribed to Barangay ${barangay.name}, Purok ${purok.name}`
+    );
+    if (subscription.unsubscribe_token) {
+      const unsubscribeButton = makeElement(
+        "button",
+        "secondary-button",
+        "Unsubscribe"
+      );
+      unsubscribeButton.type = "button";
+      unsubscribeButton.addEventListener("click", () => {
+        unsubscribeSubscription(subscription, unsubscribeButton);
+      });
+      status.append(unsubscribeButton);
+    } else {
+      status.append(
+        document.createTextNode(" Use the unsubscribe link in an alert email.")
+      );
+    }
+    subscriptionStatus.append(status);
+  }
+  if (subscriptionStatusError) {
+    subscriptionStatus.append(
+      makeElement("div", "subscription-status-item", subscriptionStatusError)
+    );
+  }
+  subscriptionStatus.hidden = !subscriptionStatus.childElementCount;
   subscriptionStatus.classList.toggle(
     "subscription-status-error",
     Boolean(subscriptionStatusError)
   );
+}
+
+async function unsubscribeSubscription(subscription, button) {
+  button.disabled = true;
+  try {
+    const result = await request("/api/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({
+        unsubscribe_token: subscription.unsubscribe_token,
+      }),
+    });
+    savedSubscriptions = savedSubscriptions.filter(
+      (saved) => saved.unsubscribe_token !== subscription.unsubscribe_token
+    );
+    try {
+      window.localStorage.setItem(
+        "water-alert-subscriptions",
+        JSON.stringify(savedSubscriptions)
+      );
+      subscriptionStatusError = "";
+    } catch (error) {
+      subscriptionStatusError =
+        "Unsubscribed, but this browser could not update its saved status.";
+    }
+    renderSubscriptionStatus();
+    message.textContent = result.message;
+  } catch (error) {
+    message.textContent = error.message;
+    button.disabled = false;
+  }
 }
 
 function openSubscribeForm(purokId = "") {
@@ -161,15 +224,22 @@ async function submitSubscription(event) {
 
   subscribeSubmit.disabled = true;
   try {
-    await request("/api/subscribe", {
+    const result = await request("/api/subscribe", {
       method: "POST",
       body: JSON.stringify({ email, purok_id: purokId }),
     });
     savedSubscriptions = [
       ...savedSubscriptions.filter(
-        (subscription) => subscription.purok_id !== purokId
+        (subscription) => (
+          subscription.purok_id !== purokId
+          || subscription.email !== result.email
+        )
       ),
-      { purok_id: purokId },
+      {
+        purok_id: result.purok_id,
+        email: result.email,
+        unsubscribe_token: result.unsubscribe_token,
+      },
     ];
     try {
       window.localStorage.setItem(

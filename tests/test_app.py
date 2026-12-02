@@ -134,6 +134,36 @@ class AppTests(unittest.TestCase):
         self.assertEqual(repeated.status_code, 200)
         self.assertIn(b"already unsubscribed", repeated.data)
 
+    def test_public_unsubscribe_control_uses_subscription_token(self):
+        subscribed = self.client.post(
+            "/api/subscribe",
+            json={"email": "resident@example.com", "purok_id": "zone-1"},
+        )
+        self.assertEqual(subscribed.status_code, 201)
+        token = subscribed.get_json()["unsubscribe_token"]
+
+        response = self.client.post(
+            "/api/unsubscribe",
+            json={"unsubscribe_token": token},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(
+            "unsubscribed from Tibanga, Zone 1",
+            response.get_json()["message"],
+        )
+        self.assertEqual(db.get_subscribers("zone-1", self.database_path), [])
+        self.assertNotIn(
+            "zone-1",
+            self.app.extensions["water_alert"]["subscribers_by_zone"],
+        )
+
+        repeated = self.client.post(
+            "/api/unsubscribe",
+            json={"unsubscribe_token": token},
+        )
+        self.assertEqual(repeated.status_code, 200)
+        self.assertIn("already unsubscribed", repeated.get_json()["message"])
+
     def test_status_change_requires_login(self):
         response = self.client.post(
             "/api/pipes/tibanga/status",

@@ -178,26 +178,45 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
                 "message": f"Subscribed to {_subscription_area_name(pipe)}",
                 "purok_id": purok_id,
                 "email": normalized_email,
+                "unsubscribe_token": unsubscribe_token,
             }), 201
 
-    @app.get("/unsubscribe/<token>")
-    def unsubscribe(token):
+    def remove_subscription(token):
         with shared_lock:
             removed = db.remove_subscriber(token, database_path)
             if removed is None:
-                return "You are already unsubscribed.", 200, {
-                    "Content-Type": "text/plain; charset=utf-8"
-                }
+                return None
             purok_id, email = removed
             service.unregister_subscriber(purok_id, email)
             pipe = pipes.get(purok_id)
-            area_name = (
+            return (
                 _subscription_area_name(pipe)
                 if pipe is not None else "this area"
             )
-            return f"You have been unsubscribed from {area_name}.", 200, {
+
+    @app.post("/api/unsubscribe")
+    def unsubscribe_from_browser():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        token = data.get("unsubscribe_token")
+        if not isinstance(token, str) or not token:
+            return jsonify({"error": "An unsubscribe token is required"}), 400
+        area_name = remove_subscription(token)
+        if area_name is None:
+            return jsonify({"message": "You are already unsubscribed."}), 200
+        return jsonify({"message": f"You have been unsubscribed from {area_name}."})
+
+    @app.get("/unsubscribe/<token>")
+    def unsubscribe(token):
+        area_name = remove_subscription(token)
+        if area_name is None:
+            return "You are already unsubscribed.", 200, {
                 "Content-Type": "text/plain; charset=utf-8"
             }
+        return f"You have been unsubscribed from {area_name}.", 200, {
+            "Content-Type": "text/plain; charset=utf-8"
+        }
 
     @app.get("/api/pipes/<pipe_id>/history")
     def get_pipe_history(pipe_id):

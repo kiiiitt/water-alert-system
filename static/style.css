@@ -113,6 +113,17 @@ button:disabled {
   background: #edf8f1;
 }
 
+.subscription-status-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.subscription-status-item + .subscription-status-item {
+  margin-top: 0.5rem;
+}
+
 .subscription-status-error {
   border-color: #e2b9b4;
   color: #842d25;
@@ -263,5 +274,10 @@ select:disabled {
 
   .subscribe-fields {
     grid-template-columns: 1fr;
+  }
+
+  .subscription-status-item {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
