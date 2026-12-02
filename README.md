@@ -16,6 +16,11 @@ Set admin credentials in the current PowerShell session:
 $env:ADMIN_USERNAME = Read-Host "Admin username"
 $securePassword = Read-Host "Admin password" -AsSecureString
 $env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
+
+$env:ADMIN_USERNAME = Read-Host "Admin username" ;  
+$securePassword = Read-Host "Admin password" -AsSecureString ;  
+$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password 
+
 ```
 
 ### Email testing
@@ -32,6 +37,11 @@ credentials, set the sender values before starting the app:
 $env:EMAIL_MODE = "send"
 $env:GMAIL_ADDRESS = Read-Host "Sender Gmail address"
 $secureAppPassword = Read-Host "Gmail App Password" -AsSecureString
+$env:GMAIL_APP_PASSWORD = [System.Net.NetworkCredential]::new("", $secureAppPassword).Password
+
+$env:EMAIL_MODE = "send" ;
+$env:GMAIL_ADDRESS = Read-Host "Sender Gmail address" ;
+$secureAppPassword = Read-Host "Gmail App Password" -AsSecureString ;
 $env:GMAIL_APP_PASSWORD = [System.Net.NetworkCredential]::new("", $secureAppPassword).Password
 python app.py
 ```
