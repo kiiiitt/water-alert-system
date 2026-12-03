@@ -302,6 +302,12 @@ function makeCard(pipe) {
       historyButton.disabled = false;
     }
   });
+  if (Array.isArray(pipe.coordinates) && pipe.coordinates.length >= 2) {
+    const mapButton = makeElement("button", "map-focus", "Show on map");
+    mapButton.type = "button";
+    mapButton.addEventListener("click", () => window.waterMap?.focus(pipe.id));
+    card.append(mapButton);
+  }
   card.append(historyButton, historyContainer);
   if (isAdmin) card.append(makeStatusForm(pipe));
   return card;
@@ -490,6 +496,7 @@ function updateCard(card, pipe) {
 }
 
 function renderPipes(pipes, force = false) {
+  window.waterMap?.update(pipes, { isAdmin });
   const editFormFocused = document.activeElement.closest?.(".status-form");
   if (!force && rendered && editFormFocused) {
     for (const pipe of pipes) {

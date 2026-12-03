@@ -49,6 +49,16 @@ class AppTests(unittest.TestCase):
         self.assertEqual(pipes[0]["allowed_next_states"], ["CLOSED", "SCHEDULED_SHUTDOWN"])
         self.assertFalse(self.client.get("/api/session").get_json()["is_admin"])
 
+    def test_map_library_is_served_locally(self):
+        page = self.client.get("/")
+        self.assertIn(b"/static/vendor/leaflet/leaflet.js", page.data)
+        self.assertNotIn(b"unpkg.com", page.data)
+        page.close()
+        for asset in ("leaflet.js", "leaflet.css", "LICENSE"):
+            response = self.client.get(f"/static/vendor/leaflet/{asset}")
+            self.assertEqual(response.status_code, 200, asset)
+            response.close()
+
     def test_subscribers_are_loaded_into_the_in_memory_index_at_startup(self):
         db.add_subscriber("resident@example.com", "zone-1", self.database_path)
         restarted = create_app(self.database_path, self.seed_path, self.config)

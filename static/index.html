@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>water-alert-system</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -55,13 +56,48 @@
     </form>
 
     <p id="message" role="status" aria-live="polite"></p>
+    <section class="map-section" aria-labelledby="map-heading">
+      <h2 id="map-heading">Pipe map</h2>
+      <p id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></p>
+      <div id="pipe-map" class="pipe-map" role="region" aria-label="Map of pipes colored by water level"></div>
+      <ul class="map-legend" aria-label="Map legend">
+        <li><span class="legend-swatch" style="--swatch: #1d6fd8"></span>Full</li>
+        <li><span class="legend-swatch" style="--swatch: #2a9d8f"></span>Near normal</li>
+        <li><span class="legend-swatch" style="--swatch: #f59e0b"></span>Medium pressure</li>
+        <li><span class="legend-swatch" style="--swatch: #e65100"></span>Low pressure</li>
+        <li><span class="legend-swatch legend-swatch--dashed" style="--swatch: #c62828"></span>No water</li>
+        <li><span class="legend-swatch legend-swatch--shutdown" style="--swatch: #1d6fd8"></span>Shutdown scheduled</li>
+        <li><span class="legend-valve"></span>Valve (its own setting)</li>
+      </ul>
+      <p class="map-note">Pipe routes are approximate and for demonstration only. Click a pipe or valve for details.</p>
+      <div id="coord-picker" class="coord-picker" hidden>
+        <div class="coord-picker-heading">
+          <strong>Coordinate picker</strong>
+          <button id="picker-toggle" type="button" aria-pressed="false">Pick coordinates</button>
+        </div>
+        <p class="coord-picker-hint">
+          Click along a street to trace a pipe. One point is a <code>valve_coordinates</code> value;
+          two or more points make a <code>coordinates</code> route. Paste it into <code>seed.json</code> and restart the app.
+        </p>
+        <textarea id="picker-output" rows="2" readonly aria-label="Picked coordinates"></textarea>
+        <div class="coord-picker-actions">
+          <button id="picker-copy" type="button">Copy</button>
+          <button id="picker-undo" type="button" class="secondary-button">Undo last point</button>
+          <button id="picker-clear" type="button" class="secondary-button">Clear</button>
+          <span id="picker-status" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+    </section>
+
     <section aria-labelledby="pipes-heading">
       <h2 id="pipes-heading">Pipe status</h2>
       <div id="pipe-list" class="pipe-list"></div>
     </section>
   </main>
 
+  <script src="/static/vendor/leaflet/leaflet.js" defer></script>
   <script src="/static/panel.js" defer></script>
+  <script src="/static/map.js" defer></script>
   <script src="/static/api.js" defer></script>
 </body>
 </html>
