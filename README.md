@@ -13,10 +13,6 @@ python -m pip install -r requirements.txt
 Set admin credentials in the current PowerShell session:
 
 ```powershell
-$env:ADMIN_USERNAME = Read-Host "Admin username"
-$securePassword = Read-Host "Admin password" -AsSecureString
-$env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password
-
 $env:ADMIN_USERNAME = Read-Host "Admin username" ;  
 $securePassword = Read-Host "Admin password" -AsSecureString ;  
 $env:ADMIN_PASSWORD = [System.Net.NetworkCredential]::new("", $securePassword).Password 
@@ -34,11 +30,6 @@ sign-in password. In the same PowerShell session where you set the admin
 credentials, set the sender values before starting the app:
 
 ```powershell
-$env:EMAIL_MODE = "send"
-$env:GMAIL_ADDRESS = Read-Host "Sender Gmail address"
-$secureAppPassword = Read-Host "Gmail App Password" -AsSecureString
-$env:GMAIL_APP_PASSWORD = [System.Net.NetworkCredential]::new("", $secureAppPassword).Password
-
 $env:EMAIL_MODE = "send" ;
 $env:GMAIL_ADDRESS = Read-Host "Sender Gmail address" ;
 $secureAppPassword = Read-Host "Gmail App Password" -AsSecureString ;
