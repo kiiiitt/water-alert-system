@@ -76,6 +76,7 @@
     container.classList.add("pipe-map--unavailable");
     container.textContent = "The map library could not load. Pipe statuses are still listed below.";
     window.waterMap = {
+      available: false,
       update(pipes) {
         pipesById = new Map(pipes.map((pipe) => [pipe.id, pipe]));
         renderSummary(pipes);
@@ -237,6 +238,7 @@
     const drawable = pipes
       .filter((pipe) => Array.isArray(pipe.coordinates) && pipe.coordinates.length >= 2)
       .sort((a, b) => a.level - b.level);
+    window.waterMap.available = drawable.length > 0;
 
     for (const pipe of drawable) {
       let entry = layers.get(pipe.id);
@@ -375,5 +377,5 @@
     renderPicker();
   }
 
-  window.waterMap = { update, focus, clearSelection };
+  window.waterMap = { available: false, update, focus, clearSelection };
 })();

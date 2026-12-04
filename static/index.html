@@ -58,6 +58,12 @@
     <p id="message" role="status" aria-live="polite"></p>
     <section class="map-section" aria-labelledby="map-heading">
       <h2 id="map-heading">Pipe map</h2>
+      <label class="pipe-finder" for="pipe-picker">
+        Find a pipe
+        <select id="pipe-picker">
+          <option value="">Choose a pipe</option>
+        </select>
+      </label>
       <p id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></p>
       <div id="pipe-map" class="pipe-map" role="region" aria-label="Map of pipes colored by effective water status"></div>
       <ul class="map-legend" aria-label="Map legend">
@@ -88,7 +94,7 @@
       </div>
     </section>
 
-    <section aria-labelledby="pipes-heading">
+    <section id="pipe-status-section" aria-labelledby="pipes-heading">
       <h2 id="pipes-heading">Pipe status</h2>
       <div id="pipe-list" class="pipe-list"></div>
     </section>

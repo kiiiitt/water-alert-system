@@ -173,6 +173,8 @@ function renderPanelDetails() {
 function openPanel(pipeId) {
   if (!pipePanel || !panelPipesById.has(pipeId)) return false;
   activePanelPipeId = pipeId;
+  const pipePicker = document.querySelector("#pipe-picker");
+  if (pipePicker) pipePicker.value = pipeId;
   pipePanel.hidden = false;
   pipePanelHistory.hidden = true;
   pipePanelHistoryContent.replaceChildren();
@@ -215,6 +217,8 @@ function closePanel() {
   if (!pipePanel) return;
   pipePanel.hidden = true;
   activePanelPipeId = null;
+  const pipePicker = document.querySelector("#pipe-picker");
+  if (pipePicker) pipePicker.value = "";
   window.waterMap?.clearSelection();
 }
 

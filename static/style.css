@@ -292,6 +292,15 @@ select:disabled {
   margin-bottom: 2rem;
 }
 
+.pipe-finder {
+  width: min(32rem, 100%);
+  margin-bottom: 1rem;
+}
+
+body.map-primary-view #pipe-status-section {
+  display: none;
+}
+
 .pipe-map {
   height: 420px;
   border: 1px solid #c9dcdc;
