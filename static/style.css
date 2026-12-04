@@ -342,19 +342,19 @@ select:disabled {
   background: repeating-linear-gradient(90deg, var(--swatch) 0 0.35rem, transparent 0.35rem 0.6rem);
 }
 
-.legend-swatch--shutdown {
-  height: 0.45rem;
-  background:
-    radial-gradient(circle, #ffffff 0 0.09rem, transparent 0.1rem) 0 50% / 0.45rem 100% repeat-x,
-    var(--swatch);
-}
-
-.legend-valve {
-  width: 0.8rem;
-  height: 0.8rem;
+.legend-shutdown-warning {
+  display: inline-flex;
+  width: 1rem;
+  height: 1rem;
+  align-items: center;
+  justify-content: center;
   border: 2px solid #17333a;
   border-radius: 50%;
-  background: #1d6fd8;
+  color: #17333a;
+  background: #ffd166;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .map-note {
@@ -366,10 +366,6 @@ select:disabled {
 /* no focus box on clicked lines */
 .pipe-map path.leaflet-interactive:focus {
   outline: none;
-}
-
-.map-popup p {
-  margin: 0.2rem 0;
 }
 
 .map-summary {
@@ -435,31 +431,78 @@ select:disabled {
   margin-top: 0.4rem;
 }
 
-.map-popup-shutdown {
-  color: #145766;
-  font-weight: 600;
+.shutdown-warning-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #17333a;
+  border-radius: 50%;
+  color: #17333a;
+  background: #ffd166;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
 }
 
-.map-popup-cause {
-  color: #c62828;
-  font-weight: 600;
+.pipe-panel {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  right: 0;
+  width: min(27rem, calc(100vw - 1rem));
+  height: 100vh;
+  height: 100dvh;
+  overflow: auto;
+  padding: 1.25rem;
+  border-left: 1px solid #c9dcdc;
+  background: white;
+  box-shadow: -0.5rem 0 1.5rem rgb(0 0 0 / 18%);
 }
 
-.map-popup-details {
-  margin-top: 0.4rem;
-  padding: 0.3rem 0.6rem;
-  font-size: 0.85rem;
+.pipe-panel[hidden],
+.pipe-panel-history[hidden] {
+  display: none;
 }
 
-.pipe-card--highlight {
-  animation: pipe-card-highlight 2s ease-out;
+.pipe-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
 }
 
-@keyframes pipe-card-highlight {
-  from {
-    box-shadow: 0 0 0 4px #f59e0b;
-  }
-  to {
-    box-shadow: 0 0 0 4px transparent;
+.pipe-panel-heading h2 {
+  margin: 0;
+}
+
+.pipe-panel-detail {
+  margin: 0.65rem 0;
+}
+
+.pipe-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.pipe-panel-history {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #d5e0e1;
+}
+
+@media (max-width: 600px) {
+  .pipe-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: auto;
+    max-height: 72dvh;
+    border: 1px solid #c9dcdc;
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: 0 -0.5rem 1.5rem rgb(0 0 0 / 18%);
   }
 }

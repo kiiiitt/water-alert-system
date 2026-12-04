@@ -59,15 +59,14 @@
     <section class="map-section" aria-labelledby="map-heading">
       <h2 id="map-heading">Pipe map</h2>
       <p id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></p>
-      <div id="pipe-map" class="pipe-map" role="region" aria-label="Map of pipes colored by water level"></div>
+      <div id="pipe-map" class="pipe-map" role="region" aria-label="Map of pipes colored by effective water status"></div>
       <ul class="map-legend" aria-label="Map legend">
-        <li><span class="legend-swatch" style="--swatch: #1d6fd8"></span>Full</li>
-        <li><span class="legend-swatch" style="--swatch: #2a9d8f"></span>Near normal</li>
-        <li><span class="legend-swatch" style="--swatch: #f59e0b"></span>Medium pressure</li>
-        <li><span class="legend-swatch" style="--swatch: #e65100"></span>Low pressure</li>
-        <li><span class="legend-swatch legend-swatch--dashed" style="--swatch: #c62828"></span>No water</li>
-        <li><span class="legend-swatch legend-swatch--shutdown" style="--swatch: #1d6fd8"></span>Shutdown scheduled</li>
-        <li><span class="legend-valve"></span>Valve (its own setting)</li>
+        <li><span class="legend-swatch" style="--swatch: #2a9d8f"></span>Open / full water</li>
+        <li><span class="legend-swatch" style="--swatch: #c62828"></span>Closed</li>
+        <li><span class="legend-swatch" style="--swatch: #e65100"></span>Under repair</li>
+        <li><span class="legend-swatch legend-swatch--dashed" style="--swatch: #1d6fd8"></span>Awaiting leak test</li>
+        <li><span class="legend-swatch legend-swatch--dashed" style="--swatch: #f59e0b"></span>Partially open</li>
+        <li><span class="legend-shutdown-warning">!</span>Shutdown scheduled</li>
       </ul>
       <p class="map-note">Pipe routes are approximate and for demonstration only. Click a pipe or valve for details.</p>
       <div id="coord-picker" class="coord-picker" hidden>
@@ -93,6 +92,18 @@
       <h2 id="pipes-heading">Pipe status</h2>
       <div id="pipe-list" class="pipe-list"></div>
     </section>
+
+    <aside id="pipe-panel" class="pipe-panel" aria-labelledby="pipe-panel-title" hidden>
+      <div class="pipe-panel-heading">
+        <h2 id="pipe-panel-title"></h2>
+        <button id="pipe-panel-close" type="button" class="secondary-button">Close</button>
+      </div>
+      <div id="pipe-panel-details"></div>
+      <div id="pipe-panel-actions" class="pipe-panel-actions"></div>
+      <section id="pipe-panel-history" class="pipe-panel-history" hidden>
+        <div id="pipe-panel-history-content"></div>
+      </section>
+    </aside>
   </main>
 
   <script src="/static/vendor/leaflet/leaflet.js" defer></script>

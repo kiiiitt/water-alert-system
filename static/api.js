@@ -201,6 +201,8 @@ function openSubscribeForm(purokId = "") {
   subscribeForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
+window.openSubscribeForm = openSubscribeForm;
+
 function closeSubscribeForm() {
   subscribeForm.hidden = true;
   subscribeToggle.setAttribute("aria-expanded", "false");
@@ -496,6 +498,7 @@ function updateCard(card, pipe) {
 }
 
 function renderPipes(pipes, force = false) {
+  window.updatePipePanel?.(pipes);
   window.waterMap?.update(pipes, { isAdmin });
   const editFormFocused = document.activeElement.closest?.(".status-form");
   if (!force && rendered && editFormFocused) {

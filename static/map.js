@@ -6,24 +6,21 @@
   const picker = document.querySelector("#coord-picker");
   if (!container) return;
 
-  const LEVEL_LABELS = ["No water", "Low pressure", "Medium pressure", "Near normal", "Full"];
-  const LEVEL_COLORS = ["#c62828", "#e65100", "#f59e0b", "#2a9d8f", "#1d6fd8"];
+  const STATUS_COLORS = {
+    CLOSED: "#c62828",
+    UNDER_REPAIR: "#e65100",
+    AWAITING_LEAK_TEST: "#1d6fd8",
+    PARTIALLY_OPEN: "#f59e0b",
+    OPEN: "#2a9d8f",
+  };
   // line width per level: city, barangay, zone
   const LINE_WEIGHTS = [9, 6, 4];
   const ZONE_LEVEL = 2;
   const BLOCKING_STATES = new Set(["CLOSED", "UNDER_REPAIR", "AWAITING_LEAK_TEST"]);
+  const DASHED_STATES = new Set(["AWAITING_LEAK_TEST", "PARTIALLY_OPEN"]);
 
   let pipesById = new Map();
 
-
-  function stateLabel(state) {
-    const labels = typeof STATE_LABELS !== "undefined" ? STATE_LABELS : {};
-    return labels[state] || state;
-  }
-
-  function formatTime(value) {
-    return typeof formatDateTime === "function" ? formatDateTime(value) : value;
-  }
 
   function plural(count, one, many) {
     return `${count} ${count === 1 ? one : many}`;
@@ -100,30 +97,31 @@
   // Iligan City until the pipes load
   map.setView([8.239, 124.247], 15);
 
-  const layers = new Map(); // pipe id -> { line, hit, valve, shutdown }
-  const popup = L.popup({ maxWidth: 280 });
-  let popupPipeId = null;
+  const layers = new Map(); // pipe id -> { line, hit, valve, warning }
+  let selectedPipeId = null;
   let fitted = false;
   let picking = false;
 
-  map.on("popupclose", (event) => {
-    if (event.popup === popup) popupPipeId = null;
-  });
 
-
-  function levelColor(level) {
-    return LEVEL_COLORS[level] ?? "#6b7280";
+  function effectiveStatus(pipe) {
+    if (pipe.effective === 0) {
+      const cause = pipe.cause_pipe_id
+        ? pipesById.get(pipe.cause_pipe_id)
+        : pipe;
+      return cause && BLOCKING_STATES.has(cause.state) ? cause.state : "CLOSED";
+    }
+    if (pipe.effective < 4) return "PARTIALLY_OPEN";
+    return "OPEN";
   }
 
-  function lineStyle(pipe) {
-    const noWater = pipe.effective === 0;
+  function lineStyle(pipe, selected = false) {
+    const status = effectiveStatus(pipe);
     return {
-      color: levelColor(pipe.effective),
-      weight: LINE_WEIGHTS[pipe.level] ?? 4,
+      color: STATUS_COLORS[status] ?? "#6b7280",
+      weight: (LINE_WEIGHTS[pipe.level] ?? 4) + (selected ? 3 : 0),
       opacity: 0.9,
       lineCap: "round",
-      // dashed = no water
-      dashArray: noWater ? "8 8" : null,
+      dashArray: DASHED_STATES.has(status) ? "8 8" : null,
       // the hit line handles clicks
       interactive: false,
     };
@@ -139,97 +137,22 @@
     };
   }
 
-  function shutdownStyle(pipe) {
-    const weight = LINE_WEIGHTS[pipe.level] ?? 4;
-    return {
-      color: "#ffffff",
-      weight: Math.max(2, Math.round(weight * 0.45)),
-      opacity: 1,
-      lineCap: "round",
-      dashArray: "1 9",
-      interactive: false,
-    };
-  }
-
   function valveStyle(pipe) {
-    // valve uses the pipe's own state, not the inherited one
-    let fill = LEVEL_COLORS[4];
-    if (BLOCKING_STATES.has(pipe.state)) fill = LEVEL_COLORS[0];
-    else if (pipe.state === "PARTIALLY_OPEN") fill = levelColor(pipe.partial_level);
     return {
       radius: pipe.level === 0 ? 7 : 5,
       color: "#17333a",
       weight: 2,
-      fillColor: fill,
+      fillColor: STATUS_COLORS[effectiveStatus(pipe)] ?? "#6b7280",
       fillOpacity: 1,
     };
   }
 
 
-  function addLine(parent, className, text) {
-    const line = document.createElement("p");
-    if (className) line.className = className;
-    line.textContent = text;
-    parent.append(line);
-  }
-
-  function showCard(pipeId) {
-    const card = document.querySelector(`.pipe-card[data-pipe-id="${CSS.escape(pipeId)}"]`);
-    if (!card) return;
-    card.scrollIntoView({ behavior: "smooth", block: "center" });
-    card.classList.remove("pipe-card--highlight");
-    void card.offsetWidth; // restart the highlight animation
-    card.classList.add("pipe-card--highlight");
-  }
-
-  function buildPopup(pipeId) {
-    const pipe = pipesById.get(pipeId);
-    const box = document.createElement("div");
-    box.className = "map-popup";
-    if (!pipe) {
-      addLine(box, "", "This pipe is no longer available.");
-      return box;
-    }
-    const title = document.createElement("strong");
-    title.textContent = pipe.name;
-    box.append(title);
-    addLine(box, "", `Status: ${stateLabel(pipe.state)}`);
-    addLine(box, "", `Water: ${LEVEL_LABELS[pipe.effective] ?? "Unknown"}`);
-    if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
-      const cause = pipesById.get(pipe.cause_pipe_id);
-      const causeState = cause ? ` (${stateLabel(cause.state)})` : "";
-      addLine(box, "map-popup-cause", `Caused by: ${pipe.cause_name}${causeState}`);
-    }
-    if (pipe.reason) addLine(box, "", `Reason: ${pipe.reason}`);
-    const shutdown = pipe.effective > 0 ? upcomingShutdown(pipe) : null;
-    if (shutdown) {
-      const source = shutdown.id === pipe.id ? "" : ` on ${shutdown.name}`;
-      let when = "";
-      if (shutdown.scheduled_start) when += ` from ${formatTime(shutdown.scheduled_start)}`;
-      if (shutdown.eta) when += ` until ${formatTime(shutdown.eta)}`;
-      addLine(box, "map-popup-shutdown", `Shutdown scheduled${source}${when}`);
-    }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "map-popup-details";
-    button.textContent = "Show details";
-    button.addEventListener("click", () => {
-      map.closePopup();
-      showCard(pipe.id);
-    });
-    box.append(button);
-    return box;
-  }
-
-  function openPopup(pipeId, latlng) {
-    popupPipeId = pipeId;
-    popup.setLatLng(latlng).setContent(buildPopup(pipeId)).openOn(map);
-  }
-
-  function onPipeClick(pipeId, event) {
+  function onPipeClick(pipeId) {
     // picker mode: map click handler records the point instead
     if (picking) return;
-    openPopup(pipeId, event.latlng);
+    selectPipe(pipeId);
+    window.openPanel?.(pipeId);
   }
 
 
@@ -237,45 +160,70 @@
     const line = L.polyline(pipe.coordinates, lineStyle(pipe)).addTo(map);
     const hit = L.polyline(pipe.coordinates, hitStyle(pipe))
       .bindTooltip(pipe.name, { sticky: true })
-      .on("click", (event) => onPipeClick(pipe.id, event))
+      .on("click", () => onPipeClick(pipe.id))
       .addTo(map);
     let valve = null;
     if (Array.isArray(pipe.valve_coordinates) && pipe.valve_coordinates.length === 2) {
       valve = L.circleMarker(pipe.valve_coordinates, valveStyle(pipe))
         .bindTooltip(`${pipe.name} valve`)
-        .on("click", (event) => onPipeClick(pipe.id, event))
+        .on("click", () => onPipeClick(pipe.id))
         .addTo(map);
     }
-    const entry = { line, hit, valve, shutdown: null };
+    const entry = { line, hit, valve, warning: null };
     layers.set(pipe.id, entry);
     return entry;
   }
 
-  function syncShutdownOverlay(entry, pipe) {
-    const show = pipe.effective > 0 && upcomingShutdown(pipe) !== null;
-    if (show && !entry.shutdown) {
-      entry.shutdown = L.polyline(pipe.coordinates, shutdownStyle(pipe)).addTo(map);
-    } else if (!show && entry.shutdown) {
-      entry.shutdown.remove();
-      entry.shutdown = null;
-    } else if (entry.shutdown) {
-      entry.shutdown.setStyle(shutdownStyle(pipe));
+  function syncShutdownWarning(entry, pipe) {
+    const show = pipe.state === "SCHEDULED_SHUTDOWN" && entry.valve;
+    if (show && !entry.warning) {
+      entry.warning = L.marker(pipe.valve_coordinates, {
+        icon: L.divIcon({
+          className: "shutdown-warning-icon",
+          html: "!",
+          iconSize: [18, 18],
+          iconAnchor: [0, 18],
+        }),
+      })
+        .bindTooltip("Scheduled shutdown")
+        .on("click", () => onPipeClick(pipe.id))
+        .addTo(map);
+    } else if (!show && entry.warning) {
+      entry.warning.remove();
+      entry.warning = null;
     }
   }
 
-  // hit lines above the visible lines, valves on top
+  function selectPipe(pipeId) {
+    selectedPipeId = pipeId;
+    for (const [id, entry] of layers) {
+      const pipe = pipesById.get(id);
+      if (pipe) entry.line.setStyle(lineStyle(pipe, id === selectedPipeId));
+    }
+  }
+
+  function clearSelection() {
+    selectedPipeId = null;
+    for (const [id, entry] of layers) {
+      const pipe = pipesById.get(id);
+      if (pipe) entry.line.setStyle(lineStyle(pipe));
+    }
+  }
+
+  // hit lines above the visible lines, valves and warning badges on top
   function restack(drawable) {
     for (const pipe of drawable) layers.get(pipe.id).hit.bringToFront();
     for (const pipe of drawable) {
-      const valve = layers.get(pipe.id).valve;
-      if (valve) valve.bringToFront();
+      const entry = layers.get(pipe.id);
+      if (entry.valve) entry.valve.bringToFront();
+      if (entry.warning) entry.warning.setZIndexOffset(1000);
     }
   }
 
   function removeEntry(pipeId) {
     const entry = layers.get(pipeId);
     if (!entry) return;
-    for (const layer of [entry.line, entry.hit, entry.valve, entry.shutdown]) {
+    for (const layer of [entry.line, entry.hit, entry.valve, entry.warning]) {
       if (layer) layer.remove();
     }
     layers.delete(pipeId);
@@ -295,10 +243,10 @@
       if (!entry) {
         entry = createLayers(pipe);
       } else {
-        entry.line.setStyle(lineStyle(pipe));
+        entry.line.setStyle(lineStyle(pipe, pipe.id === selectedPipeId));
         if (entry.valve) entry.valve.setStyle(valveStyle(pipe));
       }
-      syncShutdownOverlay(entry, pipe);
+      syncShutdownWarning(entry, pipe);
     }
 
     // drop pipes that no longer exist
@@ -307,10 +255,6 @@
       if (!drawableIds.has(pipeId)) removeEntry(pipeId);
     }
     restack(drawable);
-
-    if (popupPipeId && map.hasLayer(popup)) {
-      popup.setContent(buildPopup(popupPipeId));
-    }
 
     // fit once, don't reset the user's zoom after that
     if (!fitted && drawable.length) {
@@ -327,7 +271,8 @@
     if (!entry) return false;
     container.scrollIntoView({ behavior: "smooth", block: "center" });
     map.fitBounds(entry.line.getBounds(), { padding: [40, 40], maxZoom: 17 });
-    openPopup(pipeId, entry.line.getCenter());
+    selectPipe(pipeId);
+    window.openPanel?.(pipeId);
     return true;
   }
 
@@ -376,7 +321,6 @@
       pickerToggle.textContent = on ? "Stop picking" : "Pick coordinates";
       pickerToggle.setAttribute("aria-pressed", String(on));
     }
-    if (on) map.closePopup();
   }
 
   function setPickerAvailable(available) {
@@ -431,5 +375,5 @@
     renderPicker();
   }
 
-  window.waterMap = { update, focus };
+  window.waterMap = { update, focus, clearSelection };
 })();

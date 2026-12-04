@@ -114,3 +114,116 @@ async function renderHistory(container, pipeId) {
 }
 
 window.renderHistory = renderHistory;
+
+const pipePanel = document.querySelector("#pipe-panel");
+const pipePanelTitle = document.querySelector("#pipe-panel-title");
+const pipePanelClose = document.querySelector("#pipe-panel-close");
+const pipePanelDetails = document.querySelector("#pipe-panel-details");
+const pipePanelActions = document.querySelector("#pipe-panel-actions");
+const pipePanelHistory = document.querySelector("#pipe-panel-history");
+const pipePanelHistoryContent = document.querySelector("#pipe-panel-history-content");
+const WATER_LEVELS = ["No water", "Low pressure", "Medium pressure", "Near normal", "Full"];
+
+let panelPipesById = new Map();
+let activePanelPipeId = null;
+
+function panelDate(value) {
+  if (!value) return "";
+  return formatHistoryDate(value);
+}
+
+function addPanelDetail(label, value) {
+  if (!value) return;
+  const row = document.createElement("p");
+  row.className = "pipe-panel-detail";
+  const heading = document.createElement("strong");
+  heading.textContent = `${label}: `;
+  row.append(heading, document.createTextNode(value));
+  pipePanelDetails.append(row);
+}
+
+function renderPanelDetails() {
+  const pipe = panelPipesById.get(activePanelPipeId);
+  if (!pipe) {
+    closePanel();
+    return;
+  }
+  const labels = typeof STATE_LABELS !== "undefined" ? STATE_LABELS : {};
+  pipePanelTitle.textContent = pipe.name;
+  pipePanelDetails.replaceChildren();
+  addPanelDetail("Status", labels[pipe.state] || pipe.state);
+  addPanelDetail("Effective water", WATER_LEVELS[pipe.effective] || "Unknown");
+  addPanelDetail("Reason", pipe.reason);
+  addPanelDetail("Since", panelDate(pipe.since));
+  addPanelDetail("Expected back", panelDate(pipe.eta));
+  if (pipe.state === "PARTIALLY_OPEN") {
+    addPanelDetail(
+      "Partial opening level",
+      WATER_LEVELS[pipe.partial_level] || "Unknown"
+    );
+  }
+  if (pipe.state === "SCHEDULED_SHUTDOWN") {
+    addPanelDetail("Planned start", panelDate(pipe.scheduled_start));
+  }
+  if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
+    addPanelDetail("Caused by", pipe.cause_name);
+  }
+}
+
+function openPanel(pipeId) {
+  if (!pipePanel || !panelPipesById.has(pipeId)) return false;
+  activePanelPipeId = pipeId;
+  pipePanel.hidden = false;
+  pipePanelHistory.hidden = true;
+  pipePanelHistoryContent.replaceChildren();
+  renderPanelDetails();
+
+  pipePanelActions.replaceChildren();
+  const pipe = panelPipesById.get(pipeId);
+  if (pipe.level === 2) {
+    const notifyButton = document.createElement("button");
+    notifyButton.type = "button";
+    notifyButton.textContent = "Notify me about this area";
+    notifyButton.addEventListener("click", () => {
+      window.openSubscribeForm?.(pipe.id);
+    });
+    pipePanelActions.append(notifyButton);
+  }
+  const historyButton = document.createElement("button");
+  historyButton.type = "button";
+  historyButton.textContent = "View history";
+  historyButton.addEventListener("click", async () => {
+    pipePanelHistory.hidden = !pipePanelHistory.hidden;
+    if (pipePanelHistory.hidden) {
+      historyButton.textContent = "View history";
+      return;
+    }
+    historyButton.disabled = true;
+    try {
+      await renderHistory(pipePanelHistoryContent, pipe.id);
+      historyButton.textContent = "Hide history";
+    } finally {
+      historyButton.disabled = false;
+    }
+  });
+  pipePanelActions.append(historyButton);
+  pipePanelClose.focus();
+  return true;
+}
+
+function closePanel() {
+  if (!pipePanel) return;
+  pipePanel.hidden = true;
+  activePanelPipeId = null;
+  window.waterMap?.clearSelection();
+}
+
+function updatePipePanel(pipes) {
+  panelPipesById = new Map(pipes.map((pipe) => [pipe.id, pipe]));
+  if (activePanelPipeId) renderPanelDetails();
+}
+
+pipePanelClose?.addEventListener("click", closePanel);
+
+window.openPanel = openPanel;
+window.updatePipePanel = updatePipePanel;
