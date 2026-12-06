@@ -39,6 +39,33 @@ class DatabaseTests(unittest.TestCase):
             ["city", "zone", "zone-2"],
         )
 
+    def test_restart_syncs_seed_coordinates_without_touching_status(self):
+        db.initialize(self.database_path, self.seed_path)
+        pipes = build_tree(db.load_pipes(self.database_path))
+        pipes["zone"].state = CLOSED
+        pipes["zone"].reason = "Repair"
+        db.save_pipe(pipes["zone"], self.database_path)
+
+        self.write_seed([
+            {"id": "city", "name": "City", "level": 0, "parentId": None},
+            {"id": "zone", "name": "Zone", "level": 2, "parentId": "city",
+             "coordinates": [[8.24, 124.24], [8.25, 124.25]],
+             "valve_coordinates": [8.24, 124.24]},
+            {"id": "unknown", "name": "Unknown", "level": 2, "parentId": "city",
+             "coordinates": [[0, 0]]},
+        ])
+        db.initialize(self.database_path, self.seed_path)
+
+        stored = {pipe["id"]: pipe for pipe in db.load_pipes(self.database_path)}
+        self.assertEqual(list(stored), ["city", "zone", "zone-2"])
+        self.assertEqual(stored["zone"]["coordinates"], [[8.24, 124.24], [8.25, 124.25]])
+        self.assertEqual(stored["zone"]["valve_coordinates"], [8.24, 124.24])
+        self.assertEqual(stored["zone"]["state"], CLOSED)
+        self.assertEqual(stored["zone"]["reason"], "Repair")
+        # no coordinate keys in seed -> keep stored values
+        self.assertEqual(stored["city"]["coordinates"], [])
+        self.assertEqual(stored["zone-2"]["coordinates"], [])
+
     def test_save_change_persists_pipe_and_log_together(self):
         db.initialize(self.database_path, self.seed_path)
         pipes = build_tree(db.load_pipes(self.database_path))

@@ -116,6 +116,25 @@ def initialize(database_path=DB_PATH, seed_path=SEED_PATH) -> None:
                     for record in records
                 ],
             )
+        elif Path(seed_path).exists():
+            with open(seed_path, encoding="utf-8") as seed_file:
+                records = json.load(seed_file)
+            _sync_seed_coordinates(connection, records)
+
+
+def _sync_seed_coordinates(connection: sqlite3.Connection, records: list) -> None:
+    for record in records:
+        if "coordinates" in record:
+            connection.execute(
+                "UPDATE pipes SET coordinates = ? WHERE id = ?",
+                (json.dumps(record["coordinates"] or []), record["id"]),
+            )
+        if "valve_coordinates" in record:
+            valve = record["valve_coordinates"]
+            connection.execute(
+                "UPDATE pipes SET valve_coordinates = ? WHERE id = ?",
+                (json.dumps(valve) if valve is not None else None, record["id"]),
+            )
 
 
 def load_pipes(database_path=DB_PATH) -> list:

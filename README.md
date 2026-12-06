@@ -59,6 +59,37 @@ Run the tests with:
 python -m unittest discover -s tests -t .
 ```
 
+## Map
+
+The page shows a street map above the pipe list, plus a summary of how many
+zones have no water, low pressure, or a scheduled shutdown. Pipe colors follow
+the effective water level. Dashed red means no water, and white dots mean a
+shutdown is scheduled on that pipe or one upstream. Valve markers show the
+pipe's own setting. Click a line or valve for details. "Show details" jumps to
+the pipe's card and "Show on map" jumps back. The map refreshes every 5 seconds
+like the rest of the page.
+
+Leaflet 1.9.4 is included in `static/vendor/leaflet` (BSD-2-Clause license
+included), so the pipes still draw offline. The street background is the normal
+OpenStreetMap tiles (no API key needed), faded with CSS. The tiles need internet.
+Without it the pipes show on a blank background.
+
+### Tracing pipe routes
+
+Log in as admin and use the **Coordinate picker** under the map. Click **Pick
+coordinates**, then click along a street: one point gives a value for
+`valve_coordinates`, two or more give a `coordinates` route. Copy it into the
+matching pipe in `seed.json` and restart the app.
+
+Pipe routes live in `seed.json` as `coordinates` (a list of `[latitude,
+longitude]` points) and `valve_coordinates` (one `[latitude, longitude]`
+point). This is a theoretical network, not the actual utility pipes. Routes
+were traced along real Tibanga and San Miguel streets, then snapped to the
+OpenStreetMap road lines. A branch can start anywhere along its parent pipe.
+On startup the app copies these coordinates
+onto existing pipes, so edits to `seed.json` show up after a restart without
+resetting pipe status, history, or subscribers.
+
 ## Admin status updates
 
 The status menu lists all six statuses; the server rejects invalid transitions.
