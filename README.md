@@ -106,12 +106,39 @@ On startup the app copies these coordinates
 onto existing pipes, so edits to `seed.json` show up after a restart without
 resetting pipe status, history, or subscribers.
 
-## Admin status updates
+## Using the system
 
-The status menu lists all six statuses; the server rejects invalid transitions.
-All five fields stay visible, and fields that do not apply to the selected state
-are disabled with an explanation.
-Scheduled shutdowns need a reason, expected end time, and planned start; closed
-pipes need a reason and may include an expected return time; repairs and leak tests
-need an estimated completion or test time; partial openings need valve turns.
-Date and time are entered with the browser's local date/time picker.
+### Public view
+
+Open <http://127.0.0.1:5000>. Browse the map, use **Find a pipe**, or scroll to
+the pipe list. A pipe's details show its status, effective water level, reason,
+time in that status, expected return/end time when set, and the upstream pipe
+causing an impact when applicable. Partially open pipes also show their
+effective pressure level. Select **View history** to see dated status changes;
+filter by date, show more entries, or clear the filter.
+
+To receive alerts, choose **Notify me**, select a barangay and purok, and enter
+an email address. Alerts are for that purok and include relevant water-status
+changes and scheduled shutdowns. Use the unsubscribe link in an alert to stop
+receiving them.
+
+### Admin view
+
+Choose **Admin login** and sign in with the `ADMIN_USERNAME` and
+`ADMIN_PASSWORD` configured before launch. Admins see a status form on each pipe
+and can also use the coordinate picker described above. Select a status, fill
+in the enabled fields, and choose **Save status**. Only valid next steps are
+accepted. Status changes update affected downstream pipes, add a history entry,
+and queue alerts for subscribers. All five status fields remain visible; fields
+that do not apply are disabled with an explanation.
+
+| Status | Meaning and required information |
+| --- | --- |
+| Open - normal service | Normal/full service. |
+| Scheduled shutdown | Planned outage; reason, planned start, and expected end are required. |
+| Closed - no water | No service; reason is required and expected return time is optional. |
+| Under repair | Repair in progress; estimated completion time is required. |
+| Awaiting leak test | Repair is ready for testing; leak-test time is required. |
+| Partially open - reduced pressure | Reduced service; enter valve turns: 1-11 low, 12-23 medium, 24-33 near normal. At 34 turns the pipe becomes fully open. |
+
+Date and time fields use your browser's local time.
