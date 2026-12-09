@@ -85,12 +85,13 @@
         return false;
       },
       clearSelection() {},
+      resize() {},
     };
     return;
   }
 
 
-  const map = L.map(container, { scrollWheelZoom: false });
+  const map = L.map(container, { scrollWheelZoom: false, zoomSnap: 0.25 });
   // OSM tiles (faded in style.css)
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -150,11 +151,34 @@
   }
 
 
-  function onPipeClick(pipeId) {
+  // how much of the map the open details panel covers, as [right, bottom] px
+  function panelCover() {
+    const panel = document.querySelector("#pipe-panel");
+    if (!panel || panel.hidden) return [0, 0];
+    const p = panel.getBoundingClientRect();
+    const m = container.getBoundingClientRect();
+    const overlapX = Math.max(0, Math.min(m.right, p.right) - Math.max(m.left, p.left));
+    const overlapY = Math.max(0, Math.min(m.bottom, p.bottom) - Math.max(m.top, p.top));
+    if (!overlapX || !overlapY) return [0, 0];
+    // bottom sheet on phones, side panel otherwise; leave at least 40% visible
+    return p.top > m.top
+      ? [0, Math.min(overlapY, m.height * 0.6)]
+      : [Math.min(overlapX, m.width * 0.6), 0];
+  }
+
+  function onPipeClick(pipeId, event) {
     // picker mode: map click handler records the point instead
     if (picking) return;
     selectPipe(pipeId);
     window.openPanel?.(pipeId);
+    // keep the clicked spot out from under the panel
+    const [right, bottom] = panelCover();
+    if (event?.latlng && (right || bottom)) {
+      map.panInside(event.latlng, {
+        paddingTopLeft: [40, 40],
+        paddingBottomRight: [40 + right, 40 + bottom],
+      });
+    }
   }
 
 
@@ -162,13 +186,13 @@
     const line = L.polyline(pipe.coordinates, lineStyle(pipe)).addTo(map);
     const hit = L.polyline(pipe.coordinates, hitStyle(pipe))
       .bindTooltip(pipe.name, { sticky: true })
-      .on("click", () => onPipeClick(pipe.id))
+      .on("click", (event) => onPipeClick(pipe.id, event))
       .addTo(map);
     let valve = null;
     if (Array.isArray(pipe.valve_coordinates) && pipe.valve_coordinates.length === 2) {
       valve = L.circleMarker(pipe.valve_coordinates, valveStyle(pipe))
         .bindTooltip(`${pipe.name} valve`)
-        .on("click", () => onPipeClick(pipe.id))
+        .on("click", (event) => onPipeClick(pipe.id, event))
         .addTo(map);
     }
     const entry = { line, hit, valve, warning: null };
@@ -177,7 +201,14 @@
   }
 
   function syncShutdownWarning(entry, pipe) {
-    const show = pipe.state === "SCHEDULED_SHUTDOWN" && entry.valve;
+    // badge the scheduled pipe and everything below it that still has water
+    const shutdown = pipe.state === "SCHEDULED_SHUTDOWN"
+      ? pipe
+      : pipe.effective > 0 ? upcomingShutdown(pipe) : null;
+    const show = shutdown && entry.valve;
+    const label = shutdown && shutdown.id !== pipe.id
+      ? `Scheduled shutdown on ${shutdown.name}`
+      : "Scheduled shutdown";
     if (show && !entry.warning) {
       entry.warning = L.marker(pipe.valve_coordinates, {
         icon: L.divIcon({
@@ -187,12 +218,14 @@
           iconAnchor: [0, 18],
         }),
       })
-        .bindTooltip("Scheduled shutdown")
-        .on("click", () => onPipeClick(pipe.id))
+        .bindTooltip(label)
+        .on("click", (event) => onPipeClick(pipe.id, event))
         .addTo(map);
     } else if (!show && entry.warning) {
       entry.warning.remove();
       entry.warning = null;
+    } else if (entry.warning) {
+      entry.warning.setTooltipContent(label);
     }
   }
 
@@ -261,7 +294,10 @@
 
     // fit once, don't reset the user's zoom after that
     if (!fitted && drawable.length) {
-      const bounds = L.latLngBounds(drawable.flatMap((pipe) => pipe.coordinates));
+      // frame the barangay networks, the city main runs well past them
+      const local = drawable.filter((pipe) => pipe.level > 0);
+      const framed = local.length ? local : drawable;
+      const bounds = L.latLngBounds(framed.flatMap((pipe) => pipe.coordinates));
       map.fitBounds(bounds, { padding: [24, 24] });
       fitted = true;
     }
@@ -272,11 +308,21 @@
   function focus(pipeId) {
     const entry = layers.get(pipeId);
     if (!entry) return false;
-    container.scrollIntoView({ behavior: "smooth", block: "center" });
-    map.fitBounds(entry.line.getBounds(), { padding: [40, 40], maxZoom: 17 });
     selectPipe(pipeId);
     window.openPanel?.(pipeId);
+    container.scrollIntoView({ block: "center" });
+    // frame the pipe in the part of the map the panel leaves visible
+    const [right, bottom] = panelCover();
+    map.fitBounds(entry.line.getBounds(), {
+      paddingTopLeft: [40, 40],
+      paddingBottomRight: [40 + right, 40 + bottom],
+      maxZoom: 17,
+    });
     return true;
+  }
+
+  function resize() {
+    map.invalidateSize({ pan: false });
   }
 
   // coordinate picker (admin only)
@@ -378,5 +424,5 @@
     renderPicker();
   }
 
-  window.waterMap = { available: false, update, focus, clearSelection };
+  window.waterMap = { available: false, update, focus, clearSelection, resize };
 })();

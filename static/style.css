@@ -468,6 +468,13 @@ body.map-primary-view #pipe-status-section {
   box-shadow: -0.5rem 0 1.5rem rgb(0 0 0 / 18%);
 }
 
+/* make room for the details panel on wide screens */
+@media (min-width: 1000px) {
+  body.pipe-panel-open {
+    padding-right: 27rem;
+  }
+}
+
 .pipe-panel[hidden],
 .pipe-panel-history[hidden] {
   display: none;

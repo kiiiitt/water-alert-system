@@ -75,7 +75,8 @@ barangay pipe shows as closed too:
 - amber dashed: partially open or reduced pressure
 
 Valve markers use the same color as their pipe. A "!" badge on a valve means a
-shutdown is scheduled on that pipe.
+shutdown is scheduled on that pipe or one above it, and the details panel shows
+when it starts and ends.
 
 Click a pipe or valve, or pick one from "Find a pipe", to open the details
 panel. It shows the status, reason, times, and what is causing an outage, and

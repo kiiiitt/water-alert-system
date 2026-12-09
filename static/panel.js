@@ -142,6 +142,16 @@ function addPanelDetail(label, value) {
   pipePanelDetails.append(row);
 }
 
+// nearest pipe above this one with a scheduled shutdown
+function upstreamShutdown(pipe) {
+  let current = pipe.parent_id ? panelPipesById.get(pipe.parent_id) : null;
+  while (current) {
+    if (current.state === "SCHEDULED_SHUTDOWN") return current;
+    current = current.parent_id ? panelPipesById.get(current.parent_id) : null;
+  }
+  return null;
+}
+
 function renderPanelDetails() {
   const pipe = panelPipesById.get(activePanelPipeId);
   if (!pipe) {
@@ -161,6 +171,13 @@ function renderPanelDetails() {
   } else {
     addPanelDetail("Expected back", panelDate(pipe.eta));
   }
+  const upstream = pipe.state === "SCHEDULED_SHUTDOWN" ? null : upstreamShutdown(pipe);
+  if (upstream && pipe.effective > 0) {
+    addPanelDetail(
+      "Planned shutdown",
+      `${panelDate(upstream.scheduled_start)} to ${panelDate(upstream.eta)} (${upstream.name})`
+    );
+  }
   if (pipe.state === "PARTIALLY_OPEN") {
     addPanelDetail(
       "Partial opening level",
@@ -178,6 +195,8 @@ function openPanel(pipeId) {
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = pipeId;
   pipePanel.hidden = false;
+  document.body.classList.add("pipe-panel-open");
+  window.waterMap?.resize?.();
   pipePanelHistory.hidden = true;
   pipePanelHistoryContent.replaceChildren();
   renderPanelDetails();
@@ -218,6 +237,8 @@ function openPanel(pipeId) {
 function closePanel() {
   if (!pipePanel) return;
   pipePanel.hidden = true;
+  document.body.classList.remove("pipe-panel-open");
+  window.waterMap?.resize?.();
   activePanelPipeId = null;
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = "";
