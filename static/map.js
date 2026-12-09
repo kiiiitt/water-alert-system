@@ -84,6 +84,7 @@
       focus() {
         return false;
       },
+      clearSelection() {},
     };
     return;
   }

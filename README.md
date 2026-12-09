@@ -61,13 +61,27 @@ python -m unittest discover -s tests -t .
 
 ## Map
 
-The page shows a street map above the pipe list, plus a summary of how many
-zones have no water, low pressure, or a scheduled shutdown. Pipe colors follow
-the effective water level. Dashed red means no water, and white dots mean a
-shutdown is scheduled on that pipe or one upstream. Valve markers show the
-pipe's own setting. Click a line or valve for details. "Show details" jumps to
-the pipe's card and "Show on map" jumps back. The map refreshes every 5 seconds
-like the rest of the page.
+The map is the main view for the public. The pipe status cards only show for
+admins, or when the map can't load. A summary above the map counts the zones
+with no water, low pressure, or a scheduled shutdown.
+
+Each pipe is colored by its effective status, so a zone under a closed
+barangay pipe shows as closed too:
+
+- teal: open, full water
+- red: closed
+- orange: under repair
+- blue dashed: awaiting leak test
+- amber dashed: partially open or reduced pressure
+
+Valve markers use the same color as their pipe. A "!" badge on a valve means a
+shutdown is scheduled on that pipe.
+
+Click a pipe or valve, or pick one from "Find a pipe", to open the details
+panel. It shows the status, reason, times, and what is causing an outage, and
+has buttons for pipe history and zone notifications. On phones it opens as a
+bottom sheet. Admins also get a "Show on map" button on each card. The map
+refreshes every 5 seconds like the rest of the page.
 
 Leaflet 1.9.4 is included in `static/vendor/leaflet` (BSD-2-Clause license
 included), so the pipes still draw offline. The street background is the normal

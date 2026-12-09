@@ -155,15 +155,17 @@ function renderPanelDetails() {
   addPanelDetail("Effective water", WATER_LEVELS[pipe.effective] || "Unknown");
   addPanelDetail("Reason", pipe.reason);
   addPanelDetail("Since", panelDate(pipe.since));
-  addPanelDetail("Expected back", panelDate(pipe.eta));
+  if (pipe.state === "SCHEDULED_SHUTDOWN") {
+    addPanelDetail("Planned start", panelDate(pipe.scheduled_start));
+    addPanelDetail("Planned end", panelDate(pipe.eta));
+  } else {
+    addPanelDetail("Expected back", panelDate(pipe.eta));
+  }
   if (pipe.state === "PARTIALLY_OPEN") {
     addPanelDetail(
       "Partial opening level",
       WATER_LEVELS[pipe.partial_level] || "Unknown"
     );
-  }
-  if (pipe.state === "SCHEDULED_SHUTDOWN") {
-    addPanelDetail("Planned start", panelDate(pipe.scheduled_start));
   }
   if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
     addPanelDetail("Caused by", pipe.cause_name);
