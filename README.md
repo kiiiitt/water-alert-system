@@ -70,7 +70,7 @@ barangay pipe shows as closed too:
 
 - teal: open, full water
 - red: closed
-- orange: under repair
+- orange dotted: under repair
 - blue dashed: awaiting leak test
 - amber dashed: partially open or reduced pressure
 
@@ -81,8 +81,9 @@ when it starts and ends.
 Click a pipe or valve, or pick one from "Find a pipe", to open the details
 panel. It shows the status, reason, times, and what is causing an outage, and
 has buttons for pipe history and zone notifications. On phones it opens as a
-bottom sheet. Admins also get a "Show on map" button on each card. The map
-refreshes every 5 seconds like the rest of the page.
+bottom sheet, and Escape closes it. Admins also get a "Show on map" button on
+each card. On touch screens, one finger scrolls the page and two fingers move
+the map. The map refreshes every 5 seconds like the rest of the page.
 
 Leaflet 1.9.4 is included in `static/vendor/leaflet` (BSD-2-Clause license
 included), so the pipes still draw offline. The street background is the normal

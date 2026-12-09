@@ -351,6 +351,32 @@ body.map-primary-view #pipe-status-section {
   background: repeating-linear-gradient(90deg, var(--swatch) 0 0.35rem, transparent 0.35rem 0.6rem);
 }
 
+.legend-swatch--dotted {
+  height: 0.4rem;
+  background: radial-gradient(circle, var(--swatch) 0 0.18rem, transparent 0.2rem) 0 50% / 0.55rem 100% repeat-x;
+}
+
+.map-touch-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  color: white;
+  background: rgb(0 0 0 / 45%);
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.map-touch-hint--visible {
+  opacity: 1;
+}
+
 .legend-shutdown-warning {
   display: inline-flex;
   width: 1rem;

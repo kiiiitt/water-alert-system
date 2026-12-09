@@ -126,6 +126,7 @@ const WATER_LEVELS = ["No water", "Low pressure", "Medium pressure", "Near norma
 
 let panelPipesById = new Map();
 let activePanelPipeId = null;
+let panelReturnFocus = null;
 
 function panelDate(value) {
   if (!value) return "";
@@ -192,6 +193,9 @@ function renderPanelDetails() {
 function openPanel(pipeId) {
   if (!pipePanel || !panelPipesById.has(pipeId)) return false;
   activePanelPipeId = pipeId;
+  if (!pipePanel.contains(document.activeElement)) {
+    panelReturnFocus = document.activeElement;
+  }
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = pipeId;
   pipePanel.hidden = false;
@@ -239,6 +243,14 @@ function closePanel() {
   pipePanel.hidden = true;
   document.body.classList.remove("pipe-panel-open");
   window.waterMap?.resize?.();
+  // give focus back to whatever opened the panel, or the pipe finder
+  const returnTo = panelReturnFocus instanceof HTMLElement
+    && panelReturnFocus.isConnected
+    && panelReturnFocus !== document.body
+    ? panelReturnFocus
+    : document.querySelector("#pipe-picker");
+  panelReturnFocus = null;
+  returnTo?.focus({ preventScroll: true });
   activePanelPipeId = null;
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = "";
@@ -251,6 +263,9 @@ function updatePipePanel(pipes) {
 }
 
 pipePanelClose?.addEventListener("click", closePanel);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && pipePanel && !pipePanel.hidden) closePanel();
+});
 
 window.openPanel = openPanel;
 window.updatePipePanel = updatePipePanel;

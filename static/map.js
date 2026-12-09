@@ -91,7 +91,26 @@
   }
 
 
-  const map = L.map(container, { scrollWheelZoom: false, zoomSnap: 0.25 });
+  // touch screens: one finger scrolls the page, two fingers move the map
+  const touchOnly = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+  const map = L.map(container, {
+    scrollWheelZoom: false,
+    zoomSnap: 0.25,
+    dragging: !touchOnly,
+  });
+  if (touchOnly) {
+    const hint = document.createElement("div");
+    hint.className = "map-touch-hint";
+    hint.textContent = "Use two fingers to move the map";
+    container.append(hint);
+    let hintTimer = null;
+    container.addEventListener("touchmove", (event) => {
+      if (event.touches.length !== 1 || picking) return;
+      hint.classList.add("map-touch-hint--visible");
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => hint.classList.remove("map-touch-hint--visible"), 1200);
+    }, { passive: true });
+  }
   // OSM tiles (faded in style.css)
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -119,12 +138,18 @@
 
   function lineStyle(pipe, selected = false) {
     const status = effectiveStatus(pipe);
+    const weight = (LINE_WEIGHTS[pipe.level] ?? 4) + (selected ? 3 : 0);
+    // under repair is dotted so it doesn't rely on red vs orange
+    let dashArray = null;
+    if (status === "UNDER_REPAIR") dashArray = `1 ${weight * 2}`;
+    else if (DASHED_STATES.has(status)) dashArray = "8 8";
     return {
       color: STATUS_COLORS[status] ?? "#6b7280",
-      weight: (LINE_WEIGHTS[pipe.level] ?? 4) + (selected ? 3 : 0),
-      opacity: 0.9,
+      weight,
+      // fade the other pipes while one is selected
+      opacity: selectedPipeId && !selected ? 0.35 : 0.9,
       lineCap: "round",
-      dashArray: DASHED_STATES.has(status) ? "8 8" : null,
+      dashArray,
       // the hit line handles clicks
       interactive: false,
     };
@@ -141,12 +166,14 @@
   }
 
   function valveStyle(pipe) {
+    const faded = selectedPipeId && selectedPipeId !== pipe.id;
     return {
       radius: pipe.level === 0 ? 7 : 5,
       color: "#17333a",
       weight: 2,
+      opacity: faded ? 0.35 : 1,
       fillColor: STATUS_COLORS[effectiveStatus(pipe)] ?? "#6b7280",
-      fillOpacity: 1,
+      fillOpacity: faded ? 0.35 : 1,
     };
   }
 
@@ -229,20 +256,23 @@
     }
   }
 
-  function selectPipe(pipeId) {
-    selectedPipeId = pipeId;
+  function restyle() {
     for (const [id, entry] of layers) {
       const pipe = pipesById.get(id);
-      if (pipe) entry.line.setStyle(lineStyle(pipe, id === selectedPipeId));
+      if (!pipe) continue;
+      entry.line.setStyle(lineStyle(pipe, id === selectedPipeId));
+      if (entry.valve) entry.valve.setStyle(valveStyle(pipe));
     }
+  }
+
+  function selectPipe(pipeId) {
+    selectedPipeId = pipeId;
+    restyle();
   }
 
   function clearSelection() {
     selectedPipeId = null;
-    for (const [id, entry] of layers) {
-      const pipe = pipesById.get(id);
-      if (pipe) entry.line.setStyle(lineStyle(pipe));
-    }
+    restyle();
   }
 
   // hit lines above the visible lines, valves and warning badges on top
