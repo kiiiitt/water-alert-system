@@ -216,13 +216,22 @@
       .on("click", (event) => onPipeClick(pipe.id, event))
       .addTo(map);
     let valve = null;
+    let valveHit = null;
     if (Array.isArray(pipe.valve_coordinates) && pipe.valve_coordinates.length === 2) {
-      valve = L.circleMarker(pipe.valve_coordinates, valveStyle(pipe))
+      valve = L.circleMarker(pipe.valve_coordinates, { ...valveStyle(pipe), interactive: false })
+        .addTo(map);
+      // the dot is small, so taps go to a bigger invisible circle (24px)
+      valveHit = L.circleMarker(pipe.valve_coordinates, {
+        radius: 12,
+        stroke: false,
+        fillColor: "#000000",
+        fillOpacity: 0,
+      })
         .bindTooltip(`${pipe.name} valve`)
         .on("click", (event) => onPipeClick(pipe.id, event))
         .addTo(map);
     }
-    const entry = { line, hit, valve, warning: null };
+    const entry = { line, hit, valve, valveHit, warning: null };
     layers.set(pipe.id, entry);
     return entry;
   }
@@ -281,6 +290,7 @@
     for (const pipe of drawable) {
       const entry = layers.get(pipe.id);
       if (entry.valve) entry.valve.bringToFront();
+      if (entry.valveHit) entry.valveHit.bringToFront();
       if (entry.warning) entry.warning.setZIndexOffset(1000);
     }
   }
@@ -288,7 +298,7 @@
   function removeEntry(pipeId) {
     const entry = layers.get(pipeId);
     if (!entry) return;
-    for (const layer of [entry.line, entry.hit, entry.valve, entry.warning]) {
+    for (const layer of [entry.line, entry.hit, entry.valve, entry.valveHit, entry.warning]) {
       if (layer) layer.remove();
     }
     layers.delete(pipeId);

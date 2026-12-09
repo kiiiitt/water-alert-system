@@ -162,8 +162,13 @@ function renderPanelDetails() {
   const labels = typeof STATE_LABELS !== "undefined" ? STATE_LABELS : {};
   pipePanelTitle.textContent = pipe.name;
   pipePanelDetails.replaceChildren();
-  addPanelDetail("Status", labels[pipe.state] || pipe.state);
-  addPanelDetail("Effective water", WATER_LEVELS[pipe.effective] || "Unknown");
+  addPanelDetail("Water supply", WATER_LEVELS[pipe.effective] || "Unknown");
+  if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
+    const cause = panelPipesById.get(pipe.cause_pipe_id);
+    const causeState = cause ? ` (${labels[cause.state] || cause.state})` : "";
+    addPanelDetail("Caused by", `${pipe.cause_name}${causeState}`);
+  }
+  addPanelDetail("Pipe status", labels[pipe.state] || pipe.state);
   addPanelDetail("Reason", pipe.reason);
   addPanelDetail("Since", panelDate(pipe.since));
   if (pipe.state === "SCHEDULED_SHUTDOWN") {
@@ -184,9 +189,6 @@ function renderPanelDetails() {
       "Partial opening level",
       WATER_LEVELS[pipe.partial_level] || "Unknown"
     );
-  }
-  if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
-    addPanelDetail("Caused by", pipe.cause_name);
   }
 }
 
