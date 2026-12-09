@@ -20,6 +20,7 @@ const subscribeSubmit = document.querySelector("#subscribe-submit");
 const barangaySelect = document.querySelector("#subscribe-barangay");
 const purokSelect = document.querySelector("#subscribe-purok");
 const subscriptionStatus = document.querySelector("#subscription-status");
+const pipePicker = document.querySelector("#pipe-picker");
 let clearHistoryButton = null;
 let isAdmin = false;
 let rendered = false;
@@ -29,6 +30,7 @@ let subscriptionOptionsLoaded = false;
 let savedSubscriptions = [];
 let savedSubscriptionsLoaded = false;
 let subscriptionStatusError = "";
+let pipePickerInitialized = false;
 
 async function request(url, options = {}) {
   const response = await fetch(url, {
@@ -83,6 +85,37 @@ function initializeSubscriptionOptions(pipes) {
   barangaySelect.addEventListener("change", () => updatePurokOptions());
   subscriptionOptionsLoaded = true;
   updatePurokOptions();
+}
+
+function initializePipePicker(pipes) {
+  if (pipePickerInitialized) return;
+  const appendPipeOption = (parent, pipe) => {
+    const option = makeElement("option", "", pipe.name);
+    option.value = pipe.id;
+    parent.append(option);
+  };
+  const cityPipes = pipes.filter((pipe) => pipe.level === 0);
+  if (cityPipes.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Main supply";
+    cityPipes.forEach((pipe) => appendPipeOption(group, pipe));
+    pipePicker.append(group);
+  }
+  for (const barangay of pipes.filter((pipe) => pipe.level === 1)) {
+    const group = document.createElement("optgroup");
+    group.label = barangay.name;
+    appendPipeOption(group, barangay);
+    pipes
+      .filter((pipe) => pipe.level === 2 && pipe.parent_id === barangay.id)
+      .forEach((pipe) => appendPipeOption(group, pipe));
+    pipePicker.append(group);
+  }
+  pipePicker.addEventListener("change", () => {
+    const pipeId = pipePicker.value;
+    if (!pipeId) return;
+    if (!window.waterMap?.focus(pipeId)) window.openPanel?.(pipeId);
+  });
+  pipePickerInitialized = true;
 }
 
 function loadSavedSubscriptions() {
@@ -200,6 +233,8 @@ function openSubscribeForm(purokId = "") {
   subscribeToggle.setAttribute("aria-expanded", "true");
   subscribeForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+
+window.openSubscribeForm = openSubscribeForm;
 
 function closeSubscribeForm() {
   subscribeForm.hidden = true;
@@ -496,7 +531,12 @@ function updateCard(card, pipe) {
 }
 
 function renderPipes(pipes, force = false) {
+  window.updatePipePanel?.(pipes);
   window.waterMap?.update(pipes, { isAdmin });
+  document.body.classList.toggle(
+    "map-primary-view",
+    !isAdmin && window.waterMap?.available === true
+  );
   const editFormFocused = document.activeElement.closest?.(".status-form");
   if (!force && rendered && editFormFocused) {
     for (const pipe of pipes) {
@@ -520,6 +560,7 @@ async function refresh(force = false) {
       request("/api/pipes"),
     ]);
     initializeSubscriptionOptions(pipes);
+    initializePipePicker(pipes);
     if (!savedSubscriptionsLoaded) {
       savedSubscriptions = loadSavedSubscriptions();
       savedSubscriptionsLoaded = true;
