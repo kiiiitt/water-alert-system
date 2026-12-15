@@ -128,6 +128,7 @@ let panelPipesById = new Map();
 let activePanelPipeId = null;
 let panelReturnFocus = null;
 let panelIsAdmin = false;
+let panelActionsKey = null;
 
 function panelDate(value) {
   if (!value) return "";
@@ -208,6 +209,7 @@ function openPanel(pipeId) {
   pipePanelHistoryContent.replaceChildren();
   renderPanelDetails();
 
+  panelActionsKey = null;
   renderPanelActions();
   pipePanelClose.focus();
   return true;
@@ -215,11 +217,15 @@ function openPanel(pipeId) {
 
 function renderPanelActions() {
   if (!activePanelPipeId) return;
-  pipePanelActions.replaceChildren();
   const pipe = panelPipesById.get(activePanelPipeId);
   if (!pipe) return;
+  const subscription = window.getSubscriptionForPurok?.(pipe.id);
+  // the 5 second refresh lands here too, so only rebuild when the buttons change
+  const actionsKey = JSON.stringify([pipe.id, panelIsAdmin, Boolean(subscription)]);
+  if (actionsKey === panelActionsKey) return;
+  panelActionsKey = actionsKey;
+  pipePanelActions.replaceChildren();
   if (!panelIsAdmin && pipe.level === 2) {
-    const subscription = window.getSubscriptionForPurok?.(pipe.id);
     if (subscription) {
       const unsubscribeButton = document.createElement("button");
       unsubscribeButton.type = "button";
@@ -255,7 +261,7 @@ function renderPanelActions() {
   if (!panelIsAdmin) {
     const historyButton = document.createElement("button");
     historyButton.type = "button";
-    historyButton.textContent = "View history";
+    historyButton.textContent = pipePanelHistory.hidden ? "View history" : "Hide history";
     historyButton.addEventListener("click", async () => {
       pipePanelHistory.hidden = !pipePanelHistory.hidden;
       if (pipePanelHistory.hidden) {

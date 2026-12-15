@@ -9,7 +9,7 @@
   const STATUS_COLORS = {
     CLOSED: "#c62828",
     UNDER_REPAIR: "#e65100",
-    AWAITING_LEAK_TEST: "#1d6fd8",
+    AWAITING_LEAK_TEST: "#0f9fb5",
     PARTIALLY_OPEN: "#f59e0b",
     OPEN: "#305CDE",
   };
