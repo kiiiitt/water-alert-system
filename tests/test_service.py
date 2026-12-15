@@ -9,7 +9,14 @@ from core.state_machine import (
     SCHEDULED_SHUTDOWN,
     UNDER_REPAIR,
 )
-from core.tree import FULL, LEVEL_3, NO_WATER, build_tree
+from core.tree import (
+    FULL,
+    LEVEL_1,
+    LEVEL_2,
+    LEVEL_3,
+    NO_WATER,
+    build_tree,
+)
 from service import StatusService
 
 
@@ -112,7 +119,10 @@ class StatusServiceTests(unittest.TestCase):
         items = self.queued_items()
         self.assertEqual(
             [item[1] for item in items],
-            ["Water service under repair", "Water service under repair"],
+            [
+                "Tibanga, Zone 1: Water service under repair",
+                "Tibanga, Zone 2: Water service under repair",
+            ],
         )
         self.assertIn("Dec 3, 2026, 6:00 PM", items[0][2])
 
@@ -123,6 +133,12 @@ class StatusServiceTests(unittest.TestCase):
         self.assertIn("Dec 4, 2026, 6:00 PM", self.queued_items()[0][2])
 
     def test_scheduled_shutdown_and_cancellation_notify_without_status_diff(self):
+        with self.assertRaisesRegex(ValueError, "on or after"):
+            self.service.change_pipe_status(
+                "tibanga", SCHEDULED_SHUTDOWN, "Invalid times",
+                eta="2026-12-05T13:00:00",
+                scheduled_start="2026-12-05T14:00:00",
+            )
         scheduled = self.service.change_pipe_status(
             "tibanga", SCHEDULED_SHUTDOWN, "Valve work",
             eta="2026-12-05T18:00:00", scheduled_start="2026-12-05T14:00:00",
@@ -131,7 +147,10 @@ class StatusServiceTests(unittest.TestCase):
         self.assertEqual(self.pipes["zone-1"].effective, FULL)
         self.assertEqual(
             [item[1] for item in self.queued_items()],
-            ["Planned water shutdown scheduled"] * 2,
+            [
+                "Tibanga, Zone 1: Planned water shutdown scheduled",
+                "Tibanga, Zone 2: Planned water shutdown scheduled",
+            ],
         )
 
         rescheduled = self.service.change_pipe_status(
@@ -142,7 +161,10 @@ class StatusServiceTests(unittest.TestCase):
         rescheduled_emails = self.queued_items()
         self.assertEqual(
             [item[1] for item in rescheduled_emails],
-            ["Planned water shutdown scheduled"] * 2,
+            [
+                "Tibanga, Zone 1: Planned water shutdown scheduled",
+                "Tibanga, Zone 2: Planned water shutdown scheduled",
+            ],
         )
         self.assertIn("Dec 6, 2026, 2:00 PM", rescheduled_emails[0][2])
 
@@ -155,7 +177,10 @@ class StatusServiceTests(unittest.TestCase):
         self.assertIsNone(self.pipes["tibanga"].scheduled_start)
         self.assertEqual(
             [item[1] for item in self.queued_items()],
-            ["Planned water shutdown called off"] * 2,
+            [
+                "Tibanga, Zone 1: Planned water shutdown called off",
+                "Tibanga, Zone 2: Planned water shutdown called off",
+            ],
         )
 
     def test_scheduled_shutdown_closes_manually_with_normal_diff(self):
@@ -168,7 +193,10 @@ class StatusServiceTests(unittest.TestCase):
         self.assertEqual(len(changes), 2)
         self.assertEqual(
             [item[1] for item in self.queued_items()],
-            ["Water service closed"] * 2,
+            [
+                "Tibanga, Zone 1: Water service closed",
+                "Tibanga, Zone 2: Water service closed",
+            ],
         )
 
     def test_change_below_closed_ancestor_logs_without_notifying(self):
@@ -185,24 +213,32 @@ class StatusServiceTests(unittest.TestCase):
     def test_partial_turns_map_to_levels_and_full_open(self):
         self.service.change_pipe_status("zone-1", CLOSED, "Leak")
         self.queued_items()
-        self.service.change_pipe_status(
-            "zone-1", PARTIALLY_OPEN, "Testing pressure", level_or_turns=24
+        cases = (
+            (10, LEVEL_1),
+            (20, LEVEL_2),
+            (29, LEVEL_3),
         )
-        self.assertEqual(self.pipes["zone-1"].partial_level, LEVEL_3)
-        self.assertEqual(self.pipes["zone-1"].effective, LEVEL_3)
-        self.assertEqual(
-            self.queued_items()[0][1],
-            "Water service partially restored",
-        )
+        for turns, expected_level in cases:
+            with self.subTest(turns=turns):
+                self.service.change_pipe_status(
+                    "zone-1", PARTIALLY_OPEN,
+                    f"Pressure test at {turns} turns",
+                    level_or_turns=turns,
+                )
+                self.assertEqual(
+                    self.pipes["zone-1"].partial_level,
+                    expected_level,
+                )
+                self.queued_items()
 
         self.service.change_pipe_status(
-            "zone-1", PARTIALLY_OPEN, "Fully open", level_or_turns=34
+            "zone-1", PARTIALLY_OPEN, "Fully open", level_or_turns=30
         )
         self.assertEqual(self.pipes["zone-1"].state, OPEN)
         self.assertEqual(self.pipes["zone-1"].effective, FULL)
         self.assertEqual(
             self.queued_items()[0][1],
-            "Water service fully operational",
+            "Tibanga, Zone 1: Water service fully operational",
         )
 
     def test_reason_only_change_logs_without_email(self):
@@ -228,7 +264,10 @@ class StatusServiceTests(unittest.TestCase):
             "tibanga", UNDER_REPAIR, "Test failed", eta="2026-12-04T18:00:00"
         )
         items = self.queued_items()
-        self.assertEqual(items[0][1], "Leak test failed; repairs continue")
+        self.assertEqual(
+            items[0][1],
+            "Tibanga, Zone 1: Leak test failed; repairs continue",
+        )
 
     def test_unsubscribed_addresses_get_no_email(self):
         self.service.unregister_subscriber("zone-1", "one@example.com")
@@ -240,7 +279,7 @@ class StatusServiceTests(unittest.TestCase):
         self.queued_items()
         with self.assertRaisesRegex(ValueError, "turns"):
             self.service.change_pipe_status(
-                "zone-1", PARTIALLY_OPEN, "Testing", level_or_turns=35
+                "zone-1", PARTIALLY_OPEN, "Testing", level_or_turns=31
             )
         self.assertEqual(self.pipes["zone-1"].state, CLOSED)
         self.assertEqual(len(self.log), 1)

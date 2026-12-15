@@ -23,6 +23,7 @@ class MailerTests(unittest.TestCase):
 
     def test_build_message_includes_area_cause_and_readable_dates(self):
         subject, body = build_message("under_repair", {
+            "area_name": "Tibanga, Zone 1",
             "purok_name": "Zone 1",
             "cause_name": "Tibanga",
             "reason": "Crew on site",
@@ -31,11 +32,11 @@ class MailerTests(unittest.TestCase):
             "level": 2,
             "unsubscribe_url": "http://localhost:5000/unsubscribe/token",
         })
-        self.assertEqual(subject, HEADLINES["under_repair"])
+        self.assertEqual(subject, "Tibanga, Zone 1: Water service under repair")
         self.assertIn("Zone 1", body)
         self.assertIn("Cause: Tibanga.", body)
         self.assertIn("Reason: Crew on site.", body)
-        self.assertIn("Current water level: 2.", body)
+        self.assertIn("Current water level: Medium pressure.", body)
         self.assertIn("Dec 2, 2026, 6:00 PM", body)
         self.assertIn("Dec 2, 2026, 9:05 AM", body)
         self.assertIn("http://localhost:5000/unsubscribe/token", body)
@@ -46,6 +47,32 @@ class MailerTests(unittest.TestCase):
             subject, body = build_message(kind, {})
             self.assertEqual(subject, HEADLINES[kind])
             self.assertIn(subject, body)
+
+    def test_water_levels_are_named_instead_of_numeric_in_alerts(self):
+        for level, name in (
+            (0, "No water"),
+            (1, "Low pressure"),
+            (2, "Medium pressure"),
+            (3, "Near normal"),
+            (4, "Full"),
+        ):
+            with self.subTest(level=level):
+                subject, body = build_message("partially_open", {"level": level})
+                self.assertIn(f"Current water level: {name}.", body)
+                self.assertNotIn(f"Current water level: {level}.", body)
+
+    def test_partial_restoration_alert_does_not_add_a_restoration_time(self):
+        subject, body = build_message("partially_open", {
+            "area_name": "Tibanga, Zone 1",
+            "level": 3,
+            "eta": None,
+        })
+        self.assertEqual(
+            subject,
+            "Tibanga, Zone 1: Water service partially restored",
+        )
+        self.assertIn("Current water level: Near normal.", body)
+        self.assertNotIn("Expected back", body)
 
     def test_unsubscribe_url_uses_configured_base_url_and_escapes_token(self):
         with patch.dict(os.environ, {"BASE_URL": "https://example.test/"}):

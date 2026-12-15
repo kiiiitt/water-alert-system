@@ -15,12 +15,13 @@
     </div>
     <div class="header-actions">
       <button id="subscribe-toggle" type="button" aria-expanded="false" aria-controls="subscribe-form">Notify me</button>
-      <button id="admin-toggle" type="button">Admin login</button>
+      <button id="admin-toggle" type="button" aria-expanded="false" aria-controls="login-form">Admin login</button>
     </div>
   </header>
 
   <main>
-    <form id="subscribe-form" class="subscribe-panel" hidden novalidate>
+    <div id="header-panel-backdrop" class="header-panel-backdrop" hidden></div>
+    <form id="subscribe-form" class="subscribe-panel header-panel" hidden novalidate>
       <div class="subscribe-heading">
         <h2>Email water alerts</h2>
         <button id="subscribe-close" type="button" class="secondary-button">Close</button>
@@ -33,7 +34,7 @@
           </select>
         </label>
         <label>
-          Purok
+          Zone
           <select id="subscribe-purok" name="purok_id" required disabled>
             <option value="">Choose a barangay first</option>
           </select>
@@ -46,10 +47,11 @@
       <p id="subscribe-message" class="subscribe-message" role="status" aria-live="polite"></p>
       <button id="subscribe-submit" type="submit">Subscribe</button>
     </form>
-    <div id="subscription-status" class="subscription-status" role="status" aria-live="polite" hidden></div>
-
-    <form id="login-form" class="login-panel" hidden>
-      <h2>Admin login</h2>
+    <form id="login-form" class="login-panel header-panel" hidden>
+      <div class="subscribe-heading">
+        <h2>Admin login</h2>
+        <button id="login-close" type="button" class="secondary-button">Close</button>
+      </div>
       <label>Username <input name="username" autocomplete="username" required></label>
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
       <button type="submit">Log in</button>
@@ -95,7 +97,10 @@
     </section>
 
     <section id="pipe-status-section" aria-labelledby="pipes-heading">
-      <h2 id="pipes-heading">Pipe status</h2>
+      <div class="pipe-status-heading">
+        <h2 id="pipes-heading">Pipe status</h2>
+        <div id="admin-tools" class="admin-tools" hidden></div>
+      </div>
       <div id="pipe-list" class="pipe-list"></div>
     </section>
 

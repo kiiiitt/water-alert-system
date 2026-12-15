@@ -92,10 +92,19 @@ Without it the pipes show on a blank background.
 
 ### Tracing pipe routes
 
-Log in as admin and use the **Coordinate picker** under the map. Click **Pick
-coordinates**, then click along a street: one point gives a value for
-`valve_coordinates`, two or more give a `coordinates` route. Copy it into the
-matching pipe in `seed.json` and restart the app.
+Set `DEV_MODE=on` before starting the app, then log in as admin and use the
+**Coordinate picker** under the map. This developer tool is hidden from public
+and normal admin views.
+
+```powershell
+$env:DEV_MODE = "on"
+python app.py
+```
+
+Click **Pick coordinates**, then click along a street:
+one point gives a value for `valve_coordinates`, two or more give a
+`coordinates` route. Copy it into the matching pipe in `seed.json` and restart
+the app.
 
 Pipe routes live in `seed.json` as `coordinates` (a list of `[latitude,
 longitude]` points) and `valve_coordinates` (one `[latitude, longitude]`
@@ -117,16 +126,21 @@ causing an impact when applicable. Partially open pipes also show their
 effective pressure level. Select **View history** to see dated status changes;
 filter by date, show more entries, or clear the filter.
 
-To receive alerts, choose **Notify me**, select a barangay and purok, and enter
-an email address. Alerts are for that purok and include relevant water-status
+To receive alerts, choose **Notify me**, select a barangay and zone, and enter
+an email address. Alerts are for that zone and include relevant water-status
 changes and scheduled shutdowns. Use the unsubscribe link in an alert to stop
 receiving them.
+This browser keeps one email subscription per zone. Adding or changing the
+email for a zone replaces that zone's previous subscription, while subscriptions
+for other zones remain unchanged.
 
 ### Admin view
 
 Choose **Admin login** and sign in with the `ADMIN_USERNAME` and
 `ADMIN_PASSWORD` configured before launch. Admins see a status form on each pipe
-and can also use the coordinate picker described above. Select a status, fill
+and a **Clear history** control beside the Pipe status heading. Clear history
+requires an admin session and asks for confirmation before deleting all history
+entries. Select a status, fill
 in the enabled fields, and choose **Save status**. Only valid next steps are
 accepted. Status changes update affected downstream pipes, add a history entry,
 and queue alerts for subscribers. All five status fields remain visible; fields
@@ -139,6 +153,6 @@ that do not apply are disabled with an explanation.
 | Closed - no water | No service; reason is required and expected return time is optional. |
 | Under repair | Repair in progress; estimated completion time is required. |
 | Awaiting leak test | Repair is ready for testing; leak-test time is required. |
-| Partially open - reduced pressure | Reduced service; enter valve turns: 1-11 low, 12-23 medium, 24-33 near normal. At 34 turns the pipe becomes fully open. |
+| Partially open - reduced pressure | Reduced service; enter valve turns: 1-10 low pressure, 11-20 medium pressure, 21-29 near normal. At 30 turns the pipe becomes fully open. |
 
 Date and time fields use your browser's local time.

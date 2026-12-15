@@ -15,11 +15,12 @@ const adminToggle = document.querySelector("#admin-toggle");
 const subscribeToggle = document.querySelector("#subscribe-toggle");
 const subscribeForm = document.querySelector("#subscribe-form");
 const subscribeClose = document.querySelector("#subscribe-close");
+const loginClose = document.querySelector("#login-close");
+const headerPanelBackdrop = document.querySelector("#header-panel-backdrop");
 const subscribeMessage = document.querySelector("#subscribe-message");
 const subscribeSubmit = document.querySelector("#subscribe-submit");
 const barangaySelect = document.querySelector("#subscribe-barangay");
 const purokSelect = document.querySelector("#subscribe-purok");
-const subscriptionStatus = document.querySelector("#subscription-status");
 const pipePicker = document.querySelector("#pipe-picker");
 let clearHistoryButton = null;
 let isAdmin = false;
@@ -29,7 +30,6 @@ let currentPipes = [];
 let subscriptionOptionsLoaded = false;
 let savedSubscriptions = [];
 let savedSubscriptionsLoaded = false;
-let subscriptionStatusError = "";
 let pipePickerInitialized = false;
 
 async function request(url, options = {}) {
@@ -59,7 +59,7 @@ function updatePurokOptions(selectedPurokId = "") {
   const prompt = makeElement(
     "option",
     "",
-    barangayId ? "Choose a purok" : "Choose a barangay first"
+    barangayId ? "Choose a zone" : "Choose a barangay first"
   );
   prompt.value = "";
   purokSelect.replaceChildren(prompt);
@@ -140,58 +140,18 @@ function loadSavedSubscriptions() {
     }
     return subscriptions;
   } catch (error) {
-    subscriptionStatusError =
-      "Could not load saved subscription status. You can still subscribe.";
     return [];
   }
 }
 
-function renderSubscriptionStatus() {
-  subscriptionStatus.replaceChildren();
-  for (const subscription of savedSubscriptions) {
-    const purok = currentPipes.find((pipe) => pipe.id === subscription.purok_id);
-    const barangay = purok
-      ? currentPipes.find((pipe) => pipe.id === purok.parent_id)
-      : null;
-    if (!purok || !barangay) continue;
-
-    const status = makeElement(
-      "div",
-      "subscription-status-item",
-      `Subscribed to Barangay ${barangay.name}, Purok ${purok.name}`
-    );
-    if (subscription.unsubscribe_token) {
-      const unsubscribeButton = makeElement(
-        "button",
-        "secondary-button",
-        "Unsubscribe"
-      );
-      unsubscribeButton.type = "button";
-      unsubscribeButton.addEventListener("click", () => {
-        unsubscribeSubscription(subscription, unsubscribeButton);
-      });
-      status.append(unsubscribeButton);
-    } else {
-      status.append(
-        document.createTextNode(" Use the unsubscribe link in an alert email.")
-      );
-    }
-    subscriptionStatus.append(status);
-  }
-  if (subscriptionStatusError) {
-    subscriptionStatus.append(
-      makeElement("div", "subscription-status-item", subscriptionStatusError)
-    );
-  }
-  subscriptionStatus.hidden = !subscriptionStatus.childElementCount;
-  subscriptionStatus.classList.toggle(
-    "subscription-status-error",
-    Boolean(subscriptionStatusError)
+function updateSubscribedPins() {
+  window.waterMap?.setSubscribedPuroks?.(
+    savedSubscriptions.map((subscription) => subscription.purok_id)
   );
 }
 
 async function unsubscribeSubscription(subscription, button) {
-  button.disabled = true;
+  if (button) button.disabled = true;
   try {
     const result = await request("/api/unsubscribe", {
       method: "POST",
@@ -207,20 +167,38 @@ async function unsubscribeSubscription(subscription, button) {
         "water-alert-subscriptions",
         JSON.stringify(savedSubscriptions)
       );
-      subscriptionStatusError = "";
     } catch (error) {
-      subscriptionStatusError =
-        "Unsubscribed, but this browser could not update its saved status.";
+      // The server unsubscribe succeeded; local storage is the only fallback.
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
     message.textContent = result.message;
+    await refresh(true);
+    return true;
   } catch (error) {
     message.textContent = error.message;
-    button.disabled = false;
+    if (button) button.disabled = false;
+    return false;
   }
 }
 
+window.getSubscriptionForPurok = (purokId) =>
+  savedSubscriptions.find(
+    (subscription) => subscription.purok_id === purokId
+  ) || null;
+
+window.unsubscribeSubscriptionForPurok = async (purokId) => {
+  const subscription = window.getSubscriptionForPurok(purokId);
+  if (!subscription) return false;
+  if (!subscription.unsubscribe_token) {
+    message.textContent =
+      "Use the unsubscribe link in an alert email to stop this subscription.";
+    return false;
+  }
+  return unsubscribeSubscription(subscription);
+};
+
 function openSubscribeForm(purokId = "") {
+  loginForm.hidden = true;
   subscribeMessage.textContent = "";
   if (purokId) {
     const purok = currentPipes.find((pipe) => pipe.id === purokId);
@@ -231,7 +209,8 @@ function openSubscribeForm(purokId = "") {
   }
   subscribeForm.hidden = false;
   subscribeToggle.setAttribute("aria-expanded", "true");
-  subscribeForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  headerPanelBackdrop.hidden = false;
+  subscribeClose.focus();
 }
 
 window.openSubscribeForm = openSubscribeForm;
@@ -239,6 +218,7 @@ window.openSubscribeForm = openSubscribeForm;
 function closeSubscribeForm() {
   subscribeForm.hidden = true;
   subscribeToggle.setAttribute("aria-expanded", "false");
+  if (loginForm.hidden) headerPanelBackdrop.hidden = true;
 }
 
 async function submitSubscription(event) {
@@ -249,7 +229,7 @@ async function submitSubscription(event) {
   const barangayId = barangaySelect.value;
   const purokId = purokSelect.value;
   if (!barangayId || !purokId) {
-    subscribeMessage.textContent = "Choose a barangay and purok.";
+    subscribeMessage.textContent = "Choose a barangay and zone.";
     return;
   }
   if (!email.includes("@") || !email.includes(".")) {
@@ -259,16 +239,28 @@ async function submitSubscription(event) {
 
   subscribeSubmit.disabled = true;
   try {
+    const previousSubscription = savedSubscriptions.find(
+      (subscription) => subscription.purok_id === purokId
+    );
     const result = await request("/api/subscribe", {
       method: "POST",
       body: JSON.stringify({ email, purok_id: purokId }),
     });
+    if (
+      previousSubscription
+      && previousSubscription.email !== result.email
+      && previousSubscription.unsubscribe_token
+    ) {
+      await request("/api/unsubscribe", {
+        method: "POST",
+        body: JSON.stringify({
+          unsubscribe_token: previousSubscription.unsubscribe_token,
+        }),
+      });
+    }
     savedSubscriptions = [
       ...savedSubscriptions.filter(
-        (subscription) => (
-          subscription.purok_id !== purokId
-          || subscription.email !== result.email
-        )
+        (subscription) => subscription.purok_id !== purokId
       ),
       {
         purok_id: result.purok_id,
@@ -281,12 +273,11 @@ async function submitSubscription(event) {
         "water-alert-subscriptions",
         JSON.stringify(savedSubscriptions)
       );
-      subscriptionStatusError = "";
     } catch (error) {
-      subscriptionStatusError =
-        "Subscribed, but this browser could not save the subscription status.";
+      // The server subscription succeeded; local storage is the only fallback.
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
+    window.refreshPanelActions?.();
     closeSubscribeForm();
     subscribeForm.reset();
     updatePurokOptions();
@@ -307,7 +298,7 @@ function makeCard(pipe) {
   card.append(makeElement("p", "pipe-meta pipe-reason"));
   card.append(makeElement("p", "pipe-meta pipe-eta"));
   card.append(makeElement("p", "pipe-meta pipe-scheduled-start"));
-  if (pipe.level === 2) {
+  if (!isAdmin && pipe.level === 2) {
     const notifyButton = makeElement(
       "button",
       "notify-area",
@@ -317,33 +308,37 @@ function makeCard(pipe) {
     notifyButton.addEventListener("click", () => openSubscribeForm(pipe.id));
     card.append(notifyButton);
   }
-  const historyButton = makeElement("button", "history-toggle", "View history");
-  historyButton.type = "button";
-  const historyContainer = makeElement("section", "pipe-history");
-  historyContainer.hidden = true;
-  historyButton.addEventListener("click", async () => {
-    if (!historyContainer.hidden) {
-      historyContainer.hidden = true;
-      historyButton.textContent = "View history";
-      return;
-    }
-    historyButton.disabled = true;
-    try {
-      await window.renderHistory(historyContainer, pipe.id);
-      historyButton.textContent = "Hide history";
-    } catch (error) {
-      message.textContent = error.message;
-    } finally {
-      historyButton.disabled = false;
-    }
-  });
-  if (Array.isArray(pipe.coordinates) && pipe.coordinates.length >= 2) {
+  let historyButton = null;
+  let historyContainer = null;
+  if (!isAdmin) {
+    historyButton = makeElement("button", "history-toggle", "View history");
+    historyButton.type = "button";
+    historyContainer = makeElement("section", "pipe-history");
+    historyContainer.hidden = true;
+    historyButton.addEventListener("click", async () => {
+      if (!historyContainer.hidden) {
+        historyContainer.hidden = true;
+        historyButton.textContent = "View history";
+        return;
+      }
+      historyButton.disabled = true;
+      try {
+        await window.renderHistory(historyContainer, pipe.id);
+        historyButton.textContent = "Hide history";
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        historyButton.disabled = false;
+      }
+    });
+  }
+  if (!isAdmin && Array.isArray(pipe.coordinates) && pipe.coordinates.length >= 2) {
     const mapButton = makeElement("button", "map-focus", "Show on map");
     mapButton.type = "button";
     mapButton.addEventListener("click", () => window.waterMap?.focus(pipe.id));
     card.append(mapButton);
   }
-  card.append(historyButton, historyContainer);
+  if (!isAdmin) card.append(historyButton, historyContainer);
   if (isAdmin) card.append(makeStatusForm(pipe));
   return card;
 }
@@ -402,12 +397,12 @@ function makeStatusForm(pipe) {
   turnsInput.name = "level_or_turns";
   turnsInput.type = "number";
   turnsInput.min = "1";
-  turnsInput.max = "34";
+  turnsInput.max = "30";
   turnsInput.value = pipe.turns || "";
   const turnsLabel = makeField(
     "Valve turns",
     turnsInput,
-    "1-11: low pressure; 12-23: medium; 24-33: near normal; 34: fully open."
+    "1-10: low pressure; 11-20: medium; 21-29: near normal; 30: fully open."
   );
 
   const submit = makeElement("button", "", "Save status");
@@ -481,7 +476,7 @@ function updateStatusFields(
     !hasState
       ? "Choose a status to enable this field."
       : turnsApplies
-        ? "1-11: low pressure; 12-23: medium; 24-33: near normal; 34: fully open."
+        ? "1-10: low pressure; 11-20: medium; 21-29: near normal; 30: fully open."
         : "Only used for partial opening."
   );
   submit.disabled = !hasState;
@@ -531,8 +526,8 @@ function updateCard(card, pipe) {
 }
 
 function renderPipes(pipes, force = false) {
-  window.updatePipePanel?.(pipes);
-  window.waterMap?.update(pipes, { isAdmin });
+  window.updatePipePanel?.(pipes, { isAdmin });
+  window.waterMap?.update(pipes, { isAdmin, devMode });
   document.body.classList.toggle(
     "map-primary-view",
     !isAdmin && window.waterMap?.available === true
@@ -565,17 +560,20 @@ async function refresh(force = false) {
       savedSubscriptions = loadSavedSubscriptions();
       savedSubscriptionsLoaded = true;
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
     const changedAdmin = isAdmin !== sessionInfo.is_admin;
     isAdmin = sessionInfo.is_admin;
     devMode = sessionInfo.dev_mode;
     adminToggle.textContent = isAdmin ? "Log out" : "Admin login";
     loginForm.hidden = isAdmin || loginForm.hidden;
-    if (isAdmin && devMode && !clearHistoryButton) {
+    const adminTools = document.querySelector("#admin-tools");
+    if (isAdmin && !clearHistoryButton) {
       clearHistoryButton = makeElement("button", "clear-history", "Clear history");
       clearHistoryButton.type = "button";
       clearHistoryButton.addEventListener("click", async () => {
-        if (!window.confirm("Clear all pipe history?")) return;
+        if (!window.confirm(
+          "Warning: This permanently deletes all pipe history and cannot be undone. Continue?"
+        )) return;
         clearHistoryButton.disabled = true;
         try {
           await request("/api/admin/clear-history", { method: "POST" });
@@ -587,10 +585,12 @@ async function refresh(force = false) {
           clearHistoryButton.disabled = false;
         }
       });
-      document.querySelector("main").prepend(clearHistoryButton);
-    } else if ((!isAdmin || !devMode) && clearHistoryButton) {
+      adminTools.append(clearHistoryButton);
+      adminTools.hidden = false;
+    } else if (!isAdmin && clearHistoryButton) {
       clearHistoryButton.remove();
       clearHistoryButton = null;
+      adminTools.hidden = true;
     }
     renderPipes(pipes, force || changedAdmin || !rendered);
   } catch (error) {
@@ -602,6 +602,18 @@ async function saveStatus(event, pipeId, form, button) {
   event.preventDefault();
   const fields = new FormData(form);
   const state = fields.get("state");
+  const eta = fields.get("eta");
+  const scheduledStart = fields.get("scheduled_start");
+  if (
+    state === "SCHEDULED_SHUTDOWN"
+    && eta
+    && scheduledStart
+    && eta < scheduledStart
+  ) {
+    message.textContent =
+      "The expected end must be on or after the planned start.";
+    return;
+  }
   const payload = {
     state,
     reason: fields.get("reason"),
@@ -638,13 +650,28 @@ loginForm.addEventListener("submit", async (event) => {
       }),
     });
     loginForm.reset();
-    loginForm.hidden = true;
+    closeLoginForm();
     message.textContent = "Admin logged in.";
     await refresh(true);
   } catch (error) {
     message.textContent = error.message;
   }
 });
+
+function openLoginForm() {
+  closeSubscribeForm();
+  loginForm.hidden = false;
+  adminToggle.setAttribute("aria-expanded", "true");
+  headerPanelBackdrop.hidden = false;
+  loginClose.focus();
+}
+
+function closeLoginForm() {
+  loginForm.hidden = true;
+  adminToggle.setAttribute("aria-expanded", "false");
+  if (subscribeForm.hidden) headerPanelBackdrop.hidden = true;
+  adminToggle.focus();
+}
 
 adminToggle.addEventListener("click", async () => {
   if (isAdmin) {
@@ -656,7 +683,20 @@ adminToggle.addEventListener("click", async () => {
       message.textContent = error.message;
     }
   } else {
-    loginForm.hidden = !loginForm.hidden;
+    if (loginForm.hidden) openLoginForm();
+    else closeLoginForm();
+  }
+});
+
+loginClose.addEventListener("click", closeLoginForm);
+headerPanelBackdrop.addEventListener("click", () => {
+  if (!subscribeForm.hidden) closeSubscribeForm();
+  if (!loginForm.hidden) closeLoginForm();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && (!subscribeForm.hidden || !loginForm.hidden)) {
+    if (!subscribeForm.hidden) closeSubscribeForm();
+    else closeLoginForm();
   }
 });
 

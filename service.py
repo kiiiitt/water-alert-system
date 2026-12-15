@@ -101,16 +101,30 @@ class StatusService:
         if new_state == PARTIALLY_OPEN:
             if level_or_turns is None:
                 if pipe.state != PARTIALLY_OPEN:
-                    raise ValueError("Partial opening requires turns from 1 to 34")
+                    raise ValueError("Partial opening requires turns from 1 to 30")
             else:
                 target_turns, target_level = self._partial_level(level_or_turns)
-                if target_turns == 34:
+                if target_turns == 30:
                     target_state = OPEN
         elif level_or_turns is not None:
             raise ValueError("level_or_turns is only valid for PARTIALLY_OPEN")
         if pipe.state == SCHEDULED_SHUTDOWN and target_state == OPEN:
             eta = None
             scheduled_start = None
+        if (
+            target_state == SCHEDULED_SHUTDOWN
+            and eta is not None
+            and scheduled_start is not None
+        ):
+            try:
+                end_time = datetime.fromisoformat(eta)
+                start_time = datetime.fromisoformat(scheduled_start)
+            except ValueError as error:
+                raise ValueError("Scheduled shutdown times must use ISO 8601 text") from error
+            if end_time < start_time:
+                raise ValueError(
+                    "The expected end must be on or after the planned start"
+                )
 
         current = (
             pipe.state, pipe.partial_level, pipe.turns, pipe.reason, pipe.eta,
@@ -182,6 +196,7 @@ class StatusService:
                         f"Missing unsubscribe token for {email} in {zone_id}"
                     )
                 subject, body = build_message(email_kind, {
+                    "area_name": self._area_name(self.pipes[zone_id]),
                     "purok_name": self.pipes[zone_id].name,
                     "cause_name": source.name,
                     "reason": source.reason,
@@ -191,6 +206,15 @@ class StatusService:
                     "unsubscribe_url": make_unsubscribe_url(token),
                 })
                 self.email_queue.enqueue((email, subject, body))
+
+    @staticmethod
+    def _area_name(pipe: PipeNode) -> str:
+        names = []
+        current = pipe
+        while current is not None and current.level > 0:
+            names.append(current.name)
+            current = current.parent
+        return ", ".join(reversed(names))
 
     @staticmethod
     def _leaf_pipes(pipe: PipeNode) -> List[PipeNode]:
@@ -249,14 +273,14 @@ class StatusService:
         if (
             not isinstance(turns, int)
             or isinstance(turns, bool)
-            or not 1 <= turns <= 34
+            or not 1 <= turns <= 30
         ):
-            raise ValueError("Partial opening turns must be an integer from 1 to 34")
-        if turns == 34:
+            raise ValueError("Partial opening turns must be an integer from 1 to 30")
+        if turns == 30:
             return turns, LEVEL_3
-        if turns <= 11:
+        if turns <= 10:
             return turns, LEVEL_1
-        if turns <= 23:
+        if turns <= 20:
             return turns, LEVEL_2
         return turns, LEVEL_3
 

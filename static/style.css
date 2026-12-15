@@ -77,6 +77,62 @@ button:disabled {
   margin-bottom: 1rem;
 }
 
+.header-panel-backdrop {
+  position: fixed;
+  z-index: 1090;
+  inset: 0;
+  background: rgb(23 51 58 / 32%);
+}
+
+.header-panel-backdrop[hidden] {
+  display: none;
+}
+
+.header-panel {
+  position: fixed;
+  z-index: 1100;
+  top: 50%;
+  left: 50%;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  height: auto;
+  overflow: auto;
+  margin: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%);
+  transform: translate(-50%, -50%);
+}
+
+.header-panel[hidden] {
+  display: none;
+}
+
+.header-panel.login-panel,
+.header-panel.subscribe-panel {
+  max-width: none;
+  margin: 0;
+}
+
+.header-panel .subscribe-fields {
+  grid-template-columns: 1fr;
+}
+
+.header-panel input,
+.header-panel select {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 600px) {
+  .header-panel {
+    width: calc(100vw - 2rem);
+  }
+
+  .subscribe-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 .subscribe-panel[hidden],
 .login-panel[hidden] {
   display: none;
@@ -105,42 +161,31 @@ button:disabled {
   color: #9a3d35;
 }
 
-.subscription-status {
-  padding: 0.65rem 0.85rem;
-  border: 1px solid #b8d7c5;
-  border-radius: 0.35rem;
-  color: #20583a;
-  background: #edf8f1;
-}
-
-.subscription-status-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.subscription-status-item + .subscription-status-item {
-  margin-top: 0.5rem;
-}
-
-.subscription-status-error {
-  border-color: #e2b9b4;
-  color: #842d25;
-  background: #fff1ef;
-}
-
-.subscription-status[hidden] {
-  display: none;
-}
 
 .secondary-button {
   background: #526a6e;
 }
 
 .clear-history {
-  margin-bottom: 1rem;
   background: #9a3d35;
+}
+
+.pipe-status-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.pipe-status-heading h2 {
+  margin: 0;
+}
+
+.admin-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 label {
@@ -282,10 +327,6 @@ select:disabled {
     grid-template-columns: 1fr;
   }
 
-  .subscription-status-item {
-    align-items: flex-start;
-    flex-direction: column;
-  }
 }
 
 .map-section {
@@ -476,6 +517,20 @@ body.map-primary-view #pipe-status-section {
   background: #ffd166;
   font-size: 12px;
   font-weight: 800;
+  line-height: 1;
+}
+
+.subscription-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #20583a;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 35%);
+  font-size: 11px;
   line-height: 1;
 }
 

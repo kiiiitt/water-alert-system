@@ -127,6 +127,7 @@ const WATER_LEVELS = ["No water", "Low pressure", "Medium pressure", "Near norma
 let panelPipesById = new Map();
 let activePanelPipeId = null;
 let panelReturnFocus = null;
+let panelIsAdmin = false;
 
 function panelDate(value) {
   if (!value) return "";
@@ -207,37 +208,70 @@ function openPanel(pipeId) {
   pipePanelHistoryContent.replaceChildren();
   renderPanelDetails();
 
-  pipePanelActions.replaceChildren();
-  const pipe = panelPipesById.get(pipeId);
-  if (pipe.level === 2) {
-    const notifyButton = document.createElement("button");
-    notifyButton.type = "button";
-    notifyButton.textContent = "Notify me about this area";
-    notifyButton.addEventListener("click", () => {
-      window.openSubscribeForm?.(pipe.id);
-    });
-    pipePanelActions.append(notifyButton);
-  }
-  const historyButton = document.createElement("button");
-  historyButton.type = "button";
-  historyButton.textContent = "View history";
-  historyButton.addEventListener("click", async () => {
-    pipePanelHistory.hidden = !pipePanelHistory.hidden;
-    if (pipePanelHistory.hidden) {
-      historyButton.textContent = "View history";
-      return;
-    }
-    historyButton.disabled = true;
-    try {
-      await renderHistory(pipePanelHistoryContent, pipe.id);
-      historyButton.textContent = "Hide history";
-    } finally {
-      historyButton.disabled = false;
-    }
-  });
-  pipePanelActions.append(historyButton);
+  renderPanelActions();
   pipePanelClose.focus();
   return true;
+}
+
+function renderPanelActions() {
+  if (!activePanelPipeId) return;
+  pipePanelActions.replaceChildren();
+  const pipe = panelPipesById.get(activePanelPipeId);
+  if (!pipe) return;
+  if (!panelIsAdmin && pipe.level === 2) {
+    const subscription = window.getSubscriptionForPurok?.(pipe.id);
+    if (subscription) {
+      const unsubscribeButton = document.createElement("button");
+      unsubscribeButton.type = "button";
+      unsubscribeButton.className = "secondary-button";
+      unsubscribeButton.textContent = "Unsubscribe from this zone";
+      unsubscribeButton.addEventListener("click", async () => {
+        unsubscribeButton.disabled = true;
+        await window.unsubscribeSubscriptionForPurok?.(pipe.id);
+        unsubscribeButton.disabled = false;
+      });
+      pipePanelActions.append(unsubscribeButton);
+    } else {
+      const notifyButton = document.createElement("button");
+      notifyButton.type = "button";
+      notifyButton.textContent = "Notify me about this area";
+      notifyButton.addEventListener("click", () => {
+        window.openSubscribeForm?.(pipe.id);
+      });
+      pipePanelActions.append(notifyButton);
+    }
+  } else if (!panelIsAdmin) {
+    const explainButton = document.createElement("button");
+    explainButton.type = "button";
+    explainButton.className = "secondary-button";
+    explainButton.textContent = "Choose a zone for alerts";
+    explainButton.addEventListener("click", () => {
+      closePanel();
+      const picker = document.querySelector("#pipe-picker");
+      picker?.focus();
+    });
+    pipePanelActions.append(explainButton);
+  }
+  if (!panelIsAdmin) {
+    const historyButton = document.createElement("button");
+    historyButton.type = "button";
+    historyButton.textContent = "View history";
+    historyButton.addEventListener("click", async () => {
+      pipePanelHistory.hidden = !pipePanelHistory.hidden;
+      if (pipePanelHistory.hidden) {
+        historyButton.textContent = "View history";
+        return;
+      }
+      historyButton.disabled = true;
+      try {
+        await renderHistory(pipePanelHistoryContent, pipe.id);
+        historyButton.textContent = "Hide history";
+      } finally {
+        historyButton.disabled = false;
+      }
+    });
+    pipePanelActions.append(historyButton);
+  }
 }
 
 function closePanel() {
@@ -259,9 +293,13 @@ function closePanel() {
   window.waterMap?.clearSelection();
 }
 
-function updatePipePanel(pipes) {
+function updatePipePanel(pipes, options = {}) {
+  panelIsAdmin = options.isAdmin === true;
   panelPipesById = new Map(pipes.map((pipe) => [pipe.id, pipe]));
-  if (activePanelPipeId) renderPanelDetails();
+  if (activePanelPipeId) {
+    renderPanelDetails();
+    renderPanelActions();
+  }
 }
 
 pipePanelClose?.addEventListener("click", closePanel);
@@ -271,3 +309,4 @@ document.addEventListener("keydown", (event) => {
 
 window.openPanel = openPanel;
 window.updatePipePanel = updatePipePanel;
+window.refreshPanelActions = renderPanelActions;
