@@ -68,7 +68,7 @@ with no water, low pressure, or a scheduled shutdown.
 Each pipe is colored by its effective status, so a zone under a closed
 barangay pipe shows as closed too:
 
-- teal: open, full water
+- dark royal blue: open, full water
 - red: closed
 - orange dotted: under repair
 - blue dashed: awaiting leak test

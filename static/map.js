@@ -11,7 +11,7 @@
     UNDER_REPAIR: "#e65100",
     AWAITING_LEAK_TEST: "#1d6fd8",
     PARTIALLY_OPEN: "#f59e0b",
-    OPEN: "#2a9d8f",
+    OPEN: "#305CDE",
   };
   // line width per level: city, barangay, zone
   const LINE_WEIGHTS = [9, 6, 4];
