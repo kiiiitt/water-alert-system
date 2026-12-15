@@ -68,10 +68,10 @@ with no water, low pressure, or a scheduled shutdown.
 Each pipe is colored by its effective status, so a zone under a closed
 barangay pipe shows as closed too:
 
-- dark royal blue: open, full water
+- royal blue: open, full water
 - red: closed
 - orange dotted: under repair
-- blue dashed: awaiting leak test
+- cyan dashed: awaiting leak test
 - amber dashed: partially open or reduced pressure
 
 Valve markers use the same color as their pipe. A "!" badge on a valve means a

@@ -332,7 +332,11 @@ function makeCard(pipe) {
       }
     });
   }
-  if (!isAdmin && Array.isArray(pipe.coordinates) && pipe.coordinates.length >= 2) {
+  if (
+    window.waterMap?.available
+    && Array.isArray(pipe.coordinates)
+    && pipe.coordinates.length >= 2
+  ) {
     const mapButton = makeElement("button", "map-focus", "Show on map");
     mapButton.type = "button";
     mapButton.addEventListener("click", () => window.waterMap?.focus(pipe.id));
