@@ -21,7 +21,6 @@ const subscribeMessage = document.querySelector("#subscribe-message");
 const subscribeSubmit = document.querySelector("#subscribe-submit");
 const barangaySelect = document.querySelector("#subscribe-barangay");
 const purokSelect = document.querySelector("#subscribe-purok");
-const subscriptionStatus = document.querySelector("#subscription-status");
 const pipePicker = document.querySelector("#pipe-picker");
 let clearHistoryButton = null;
 let isAdmin = false;
@@ -31,7 +30,6 @@ let currentPipes = [];
 let subscriptionOptionsLoaded = false;
 let savedSubscriptions = [];
 let savedSubscriptionsLoaded = false;
-let subscriptionStatusError = "";
 let pipePickerInitialized = false;
 
 async function request(url, options = {}) {
@@ -61,7 +59,7 @@ function updatePurokOptions(selectedPurokId = "") {
   const prompt = makeElement(
     "option",
     "",
-    barangayId ? "Choose a purok" : "Choose a barangay first"
+    barangayId ? "Choose a zone" : "Choose a barangay first"
   );
   prompt.value = "";
   purokSelect.replaceChildren(prompt);
@@ -142,58 +140,18 @@ function loadSavedSubscriptions() {
     }
     return subscriptions;
   } catch (error) {
-    subscriptionStatusError =
-      "Could not load saved subscription status. You can still subscribe.";
     return [];
   }
 }
 
-function renderSubscriptionStatus() {
-  subscriptionStatus.replaceChildren();
-  for (const subscription of savedSubscriptions) {
-    const purok = currentPipes.find((pipe) => pipe.id === subscription.purok_id);
-    const barangay = purok
-      ? currentPipes.find((pipe) => pipe.id === purok.parent_id)
-      : null;
-    if (!purok || !barangay) continue;
-
-    const status = makeElement(
-      "div",
-      "subscription-status-item",
-      `Subscribed to Barangay ${barangay.name}, Purok ${purok.name}`
-    );
-    if (subscription.unsubscribe_token) {
-      const unsubscribeButton = makeElement(
-        "button",
-        "secondary-button",
-        "Unsubscribe"
-      );
-      unsubscribeButton.type = "button";
-      unsubscribeButton.addEventListener("click", () => {
-        unsubscribeSubscription(subscription, unsubscribeButton);
-      });
-      status.append(unsubscribeButton);
-    } else {
-      status.append(
-        document.createTextNode(" Use the unsubscribe link in an alert email.")
-      );
-    }
-    subscriptionStatus.append(status);
-  }
-  if (subscriptionStatusError) {
-    subscriptionStatus.append(
-      makeElement("div", "subscription-status-item", subscriptionStatusError)
-    );
-  }
-  subscriptionStatus.hidden = !subscriptionStatus.childElementCount;
-  subscriptionStatus.classList.toggle(
-    "subscription-status-error",
-    Boolean(subscriptionStatusError)
+function updateSubscribedPins() {
+  window.waterMap?.setSubscribedPuroks?.(
+    savedSubscriptions.map((subscription) => subscription.purok_id)
   );
 }
 
 async function unsubscribeSubscription(subscription, button) {
-  button.disabled = true;
+  if (button) button.disabled = true;
   try {
     const result = await request("/api/unsubscribe", {
       method: "POST",
@@ -209,18 +167,35 @@ async function unsubscribeSubscription(subscription, button) {
         "water-alert-subscriptions",
         JSON.stringify(savedSubscriptions)
       );
-      subscriptionStatusError = "";
     } catch (error) {
-      subscriptionStatusError =
-        "Unsubscribed, but this browser could not update its saved status.";
+      // The server unsubscribe succeeded; local storage is the only fallback.
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
     message.textContent = result.message;
+    await refresh(true);
+    return true;
   } catch (error) {
     message.textContent = error.message;
-    button.disabled = false;
+    if (button) button.disabled = false;
+    return false;
   }
 }
+
+window.getSubscriptionForPurok = (purokId) =>
+  savedSubscriptions.find(
+    (subscription) => subscription.purok_id === purokId
+  ) || null;
+
+window.unsubscribeSubscriptionForPurok = async (purokId) => {
+  const subscription = window.getSubscriptionForPurok(purokId);
+  if (!subscription) return false;
+  if (!subscription.unsubscribe_token) {
+    message.textContent =
+      "Use the unsubscribe link in an alert email to stop this subscription.";
+    return false;
+  }
+  return unsubscribeSubscription(subscription);
+};
 
 function openSubscribeForm(purokId = "") {
   loginForm.hidden = true;
@@ -254,7 +229,7 @@ async function submitSubscription(event) {
   const barangayId = barangaySelect.value;
   const purokId = purokSelect.value;
   if (!barangayId || !purokId) {
-    subscribeMessage.textContent = "Choose a barangay and purok.";
+    subscribeMessage.textContent = "Choose a barangay and zone.";
     return;
   }
   if (!email.includes("@") || !email.includes(".")) {
@@ -264,16 +239,28 @@ async function submitSubscription(event) {
 
   subscribeSubmit.disabled = true;
   try {
+    const previousSubscription = savedSubscriptions.find(
+      (subscription) => subscription.purok_id === purokId
+    );
     const result = await request("/api/subscribe", {
       method: "POST",
       body: JSON.stringify({ email, purok_id: purokId }),
     });
+    if (
+      previousSubscription
+      && previousSubscription.email !== result.email
+      && previousSubscription.unsubscribe_token
+    ) {
+      await request("/api/unsubscribe", {
+        method: "POST",
+        body: JSON.stringify({
+          unsubscribe_token: previousSubscription.unsubscribe_token,
+        }),
+      });
+    }
     savedSubscriptions = [
       ...savedSubscriptions.filter(
-        (subscription) => (
-          subscription.purok_id !== purokId
-          || subscription.email !== result.email
-        )
+        (subscription) => subscription.purok_id !== purokId
       ),
       {
         purok_id: result.purok_id,
@@ -286,12 +273,11 @@ async function submitSubscription(event) {
         "water-alert-subscriptions",
         JSON.stringify(savedSubscriptions)
       );
-      subscriptionStatusError = "";
     } catch (error) {
-      subscriptionStatusError =
-        "Subscribed, but this browser could not save the subscription status.";
+      // The server subscription succeeded; local storage is the only fallback.
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
+    window.refreshPanelActions?.();
     closeSubscribeForm();
     subscribeForm.reset();
     updatePurokOptions();
@@ -574,7 +560,7 @@ async function refresh(force = false) {
       savedSubscriptions = loadSavedSubscriptions();
       savedSubscriptionsLoaded = true;
     }
-    renderSubscriptionStatus();
+    updateSubscribedPins();
     const changedAdmin = isAdmin !== sessionInfo.is_admin;
     isAdmin = sessionInfo.is_admin;
     devMode = sessionInfo.dev_mode;
@@ -664,7 +650,7 @@ loginForm.addEventListener("submit", async (event) => {
       }),
     });
     loginForm.reset();
-    loginForm.hidden = true;
+    closeLoginForm();
     message.textContent = "Admin logged in.";
     await refresh(true);
   } catch (error) {

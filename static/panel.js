@@ -208,21 +208,43 @@ function openPanel(pipeId) {
   pipePanelHistoryContent.replaceChildren();
   renderPanelDetails();
 
+  renderPanelActions();
+  pipePanelClose.focus();
+  return true;
+}
+
+function renderPanelActions() {
+  if (!activePanelPipeId) return;
   pipePanelActions.replaceChildren();
-  const pipe = panelPipesById.get(pipeId);
+  const pipe = panelPipesById.get(activePanelPipeId);
+  if (!pipe) return;
   if (!panelIsAdmin && pipe.level === 2) {
-    const notifyButton = document.createElement("button");
-    notifyButton.type = "button";
-    notifyButton.textContent = "Notify me about this area";
-    notifyButton.addEventListener("click", () => {
-      window.openSubscribeForm?.(pipe.id);
-    });
-    pipePanelActions.append(notifyButton);
+    const subscription = window.getSubscriptionForPurok?.(pipe.id);
+    if (subscription) {
+      const unsubscribeButton = document.createElement("button");
+      unsubscribeButton.type = "button";
+      unsubscribeButton.className = "secondary-button";
+      unsubscribeButton.textContent = "Unsubscribe from this zone";
+      unsubscribeButton.addEventListener("click", async () => {
+        unsubscribeButton.disabled = true;
+        await window.unsubscribeSubscriptionForPurok?.(pipe.id);
+        unsubscribeButton.disabled = false;
+      });
+      pipePanelActions.append(unsubscribeButton);
+    } else {
+      const notifyButton = document.createElement("button");
+      notifyButton.type = "button";
+      notifyButton.textContent = "Notify me about this area";
+      notifyButton.addEventListener("click", () => {
+        window.openSubscribeForm?.(pipe.id);
+      });
+      pipePanelActions.append(notifyButton);
+    }
   } else if (!panelIsAdmin) {
     const explainButton = document.createElement("button");
     explainButton.type = "button";
     explainButton.className = "secondary-button";
-    explainButton.textContent = "Choose a purok for alerts";
+    explainButton.textContent = "Choose a zone for alerts";
     explainButton.addEventListener("click", () => {
       closePanel();
       const picker = document.querySelector("#pipe-picker");
@@ -250,8 +272,6 @@ function openPanel(pipeId) {
     });
     pipePanelActions.append(historyButton);
   }
-  pipePanelClose.focus();
-  return true;
 }
 
 function closePanel() {
@@ -276,7 +296,10 @@ function closePanel() {
 function updatePipePanel(pipes, options = {}) {
   panelIsAdmin = options.isAdmin === true;
   panelPipesById = new Map(pipes.map((pipe) => [pipe.id, pipe]));
-  if (activePanelPipeId) renderPanelDetails();
+  if (activePanelPipeId) {
+    renderPanelDetails();
+    renderPanelActions();
+  }
 }
 
 pipePanelClose?.addEventListener("click", closePanel);
@@ -286,3 +309,4 @@ document.addEventListener("keydown", (event) => {
 
 window.openPanel = openPanel;
 window.updatePipePanel = updatePipePanel;
+window.refreshPanelActions = renderPanelActions;

@@ -20,6 +20,7 @@
   const DASHED_STATES = new Set(["AWAITING_LEAK_TEST", "PARTIALLY_OPEN"]);
 
   let pipesById = new Map();
+  let subscribedPuroks = new Set();
 
 
   function plural(count, one, many) {
@@ -231,7 +232,7 @@
         .on("click", (event) => onPipeClick(pipe.id, event))
         .addTo(map);
     }
-    const entry = { line, hit, valve, valveHit, warning: null };
+    const entry = { line, hit, valve, valveHit, warning: null, subscriptionBadge: null };
     layers.set(pipe.id, entry);
     return entry;
   }
@@ -265,6 +266,26 @@
     }
   }
 
+  function syncSubscriptionBadge(entry, pipe) {
+    const show = pipe.level === ZONE_LEVEL && subscribedPuroks.has(pipe.id) && entry.valve;
+    if (show && !entry.subscriptionBadge) {
+      entry.subscriptionBadge = L.marker(pipe.valve_coordinates, {
+        icon: L.divIcon({
+          className: "subscription-badge",
+          html: "&#128276;",
+          iconSize: [20, 20],
+          iconAnchor: [20, 20],
+        }),
+      })
+        .bindTooltip("Email alerts subscribed")
+        .on("click", (event) => onPipeClick(pipe.id, event))
+        .addTo(map);
+    } else if (!show && entry.subscriptionBadge) {
+      entry.subscriptionBadge.remove();
+      entry.subscriptionBadge = null;
+    }
+  }
+
   function restyle() {
     for (const [id, entry] of layers) {
       const pipe = pipesById.get(id);
@@ -292,13 +313,21 @@
       if (entry.valve) entry.valve.bringToFront();
       if (entry.valveHit) entry.valveHit.bringToFront();
       if (entry.warning) entry.warning.setZIndexOffset(1000);
+      if (entry.subscriptionBadge) entry.subscriptionBadge.setZIndexOffset(1100);
     }
   }
 
   function removeEntry(pipeId) {
     const entry = layers.get(pipeId);
     if (!entry) return;
-    for (const layer of [entry.line, entry.hit, entry.valve, entry.valveHit, entry.warning]) {
+    for (const layer of [
+      entry.line,
+      entry.hit,
+      entry.valve,
+      entry.valveHit,
+      entry.warning,
+      entry.subscriptionBadge,
+    ]) {
       if (layer) layer.remove();
     }
     layers.delete(pipeId);
@@ -323,6 +352,7 @@
         if (entry.valve) entry.valve.setStyle(valveStyle(pipe));
       }
       syncShutdownWarning(entry, pipe);
+      syncSubscriptionBadge(entry, pipe);
     }
 
     // drop pipes that no longer exist
@@ -466,5 +496,20 @@
     renderPicker();
   }
 
-  window.waterMap = { available: false, update, focus, clearSelection, resize };
+  function setSubscribedPuroks(purokIds) {
+    subscribedPuroks = new Set(purokIds);
+    for (const [id, entry] of layers) {
+      const pipe = pipesById.get(id);
+      if (pipe) syncSubscriptionBadge(entry, pipe);
+    }
+  }
+
+  window.waterMap = {
+    available: false,
+    update,
+    focus,
+    clearSelection,
+    resize,
+    setSubscribedPuroks,
+  };
 })();

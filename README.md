@@ -126,10 +126,13 @@ causing an impact when applicable. Partially open pipes also show their
 effective pressure level. Select **View history** to see dated status changes;
 filter by date, show more entries, or clear the filter.
 
-To receive alerts, choose **Notify me**, select a barangay and purok, and enter
-an email address. Alerts are for that purok and include relevant water-status
+To receive alerts, choose **Notify me**, select a barangay and zone, and enter
+an email address. Alerts are for that zone and include relevant water-status
 changes and scheduled shutdowns. Use the unsubscribe link in an alert to stop
 receiving them.
+This browser keeps one email subscription per zone. Adding or changing the
+email for a zone replaces that zone's previous subscription, while subscriptions
+for other zones remain unchanged.
 
 ### Admin view
 

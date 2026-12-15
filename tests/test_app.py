@@ -101,6 +101,29 @@ class AppTests(unittest.TestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertIn("Already subscribed", duplicate.get_json()["error"])
 
+    def test_replacing_one_browser_email_in_a_zone_removes_the_old_subscription(self):
+        first = self.client.post(
+            "/api/subscribe",
+            json={"email": "first@example.com", "purok_id": "zone-1"},
+        )
+        first_token = first.get_json()["unsubscribe_token"]
+
+        second = self.client.post(
+            "/api/subscribe",
+            json={"email": "second@example.com", "purok_id": "zone-1"},
+        )
+        self.assertEqual(second.status_code, 201)
+
+        removed = self.client.post(
+            "/api/unsubscribe",
+            json={"unsubscribe_token": first_token},
+        )
+        self.assertEqual(removed.status_code, 200)
+        self.assertEqual(
+            db.get_subscribers("zone-1", self.database_path),
+            ["second@example.com"],
+        )
+
     def test_subscribe_route_reports_invalid_email_unknown_and_non_purok(self):
         invalid_email = self.client.post(
             "/api/subscribe",
