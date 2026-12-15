@@ -92,10 +92,19 @@ Without it the pipes show on a blank background.
 
 ### Tracing pipe routes
 
-Log in as admin and use the **Coordinate picker** under the map. Click **Pick
-coordinates**, then click along a street: one point gives a value for
-`valve_coordinates`, two or more give a `coordinates` route. Copy it into the
-matching pipe in `seed.json` and restart the app.
+Set `DEV_MODE=on` before starting the app, then log in as admin and use the
+**Coordinate picker** under the map. This developer tool is hidden from public
+and normal admin views.
+
+```powershell
+$env:DEV_MODE = "on"
+python app.py
+```
+
+Click **Pick coordinates**, then click along a street:
+one point gives a value for `valve_coordinates`, two or more give a
+`coordinates` route. Copy it into the matching pipe in `seed.json` and restart
+the app.
 
 Pipe routes live in `seed.json` as `coordinates` (a list of `[latitude,
 longitude]` points) and `valve_coordinates` (one `[latitude, longitude]`
@@ -126,7 +135,9 @@ receiving them.
 
 Choose **Admin login** and sign in with the `ADMIN_USERNAME` and
 `ADMIN_PASSWORD` configured before launch. Admins see a status form on each pipe
-and can also use the coordinate picker described above. Select a status, fill
+and a **Clear history** control beside the Pipe status heading. Clear history
+requires an admin session and asks for confirmation before deleting all history
+entries. Select a status, fill
 in the enabled fields, and choose **Save status**. Only valid next steps are
 accepted. Status changes update affected downstream pipes, add a history entry,
 and queue alerts for subscribers. All five status fields remain visible; fields

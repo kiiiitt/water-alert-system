@@ -342,7 +342,9 @@
       fitted = true;
     }
     container.classList.toggle("pipe-map--empty", drawable.length === 0);
-    setPickerAvailable(Boolean(options.isAdmin));
+    setPickerAvailable(
+      Boolean(options.isAdmin && options.devMode)
+    );
   }
 
   function focus(pipeId) {

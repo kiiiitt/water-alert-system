@@ -326,7 +326,7 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(bad.status_code, 400)
 
-    def test_clear_history_requires_admin_and_dev_mode(self):
+    def test_clear_history_requires_admin_in_standard_mode(self):
         db.append_log({
             "timestamp": "2026-12-02T10:00:00",
             "pipe_id": "tibanga",
@@ -338,9 +338,10 @@ class AppTests(unittest.TestCase):
         self.assertEqual(unauthorized.status_code, 401)
 
         self.login()
-        disabled = self.client.post("/api/admin/clear-history")
-        self.assertEqual(disabled.status_code, 403)
-        self.assertEqual(len(db.load_log(self.database_path)), 1)
+        cleared = self.client.post("/api/admin/clear-history")
+        self.assertEqual(cleared.status_code, 200)
+        self.assertEqual(cleared.get_json(), {"cleared": True})
+        self.assertEqual(db.load_log(self.database_path), [])
 
     def test_dev_clear_history_empties_database_and_in_memory_lists(self):
         dev_config = dict(self.config)

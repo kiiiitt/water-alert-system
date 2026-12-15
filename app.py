@@ -251,8 +251,6 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     def clear_history():
         if not is_admin():
             return jsonify({"error": "Admin login required"}), 401
-        if not app.config["DEV_MODE"]:
-            return jsonify({"error": "History clearing is disabled"}), 403
         with shared_lock:
             db.clear_log(database_path)
             service.clear_log()

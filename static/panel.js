@@ -127,6 +127,7 @@ const WATER_LEVELS = ["No water", "Low pressure", "Medium pressure", "Near norma
 let panelPipesById = new Map();
 let activePanelPipeId = null;
 let panelReturnFocus = null;
+let panelIsAdmin = false;
 
 function panelDate(value) {
   if (!value) return "";
@@ -209,7 +210,7 @@ function openPanel(pipeId) {
 
   pipePanelActions.replaceChildren();
   const pipe = panelPipesById.get(pipeId);
-  if (pipe.level === 2) {
+  if (!panelIsAdmin && pipe.level === 2) {
     const notifyButton = document.createElement("button");
     notifyButton.type = "button";
     notifyButton.textContent = "Notify me about this area";
@@ -217,25 +218,38 @@ function openPanel(pipeId) {
       window.openSubscribeForm?.(pipe.id);
     });
     pipePanelActions.append(notifyButton);
+  } else if (!panelIsAdmin) {
+    const explainButton = document.createElement("button");
+    explainButton.type = "button";
+    explainButton.className = "secondary-button";
+    explainButton.textContent = "Choose a purok for alerts";
+    explainButton.addEventListener("click", () => {
+      closePanel();
+      const picker = document.querySelector("#pipe-picker");
+      picker?.focus();
+    });
+    pipePanelActions.append(explainButton);
   }
-  const historyButton = document.createElement("button");
-  historyButton.type = "button";
-  historyButton.textContent = "View history";
-  historyButton.addEventListener("click", async () => {
-    pipePanelHistory.hidden = !pipePanelHistory.hidden;
-    if (pipePanelHistory.hidden) {
-      historyButton.textContent = "View history";
-      return;
-    }
-    historyButton.disabled = true;
-    try {
-      await renderHistory(pipePanelHistoryContent, pipe.id);
-      historyButton.textContent = "Hide history";
-    } finally {
-      historyButton.disabled = false;
-    }
-  });
-  pipePanelActions.append(historyButton);
+  if (!panelIsAdmin) {
+    const historyButton = document.createElement("button");
+    historyButton.type = "button";
+    historyButton.textContent = "View history";
+    historyButton.addEventListener("click", async () => {
+      pipePanelHistory.hidden = !pipePanelHistory.hidden;
+      if (pipePanelHistory.hidden) {
+        historyButton.textContent = "View history";
+        return;
+      }
+      historyButton.disabled = true;
+      try {
+        await renderHistory(pipePanelHistoryContent, pipe.id);
+        historyButton.textContent = "Hide history";
+      } finally {
+        historyButton.disabled = false;
+      }
+    });
+    pipePanelActions.append(historyButton);
+  }
   pipePanelClose.focus();
   return true;
 }
@@ -259,7 +273,8 @@ function closePanel() {
   window.waterMap?.clearSelection();
 }
 
-function updatePipePanel(pipes) {
+function updatePipePanel(pipes, options = {}) {
+  panelIsAdmin = options.isAdmin === true;
   panelPipesById = new Map(pipes.map((pipe) => [pipe.id, pipe]));
   if (activePanelPipeId) renderPanelDetails();
 }

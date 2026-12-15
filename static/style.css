@@ -77,6 +77,62 @@ button:disabled {
   margin-bottom: 1rem;
 }
 
+.header-panel-backdrop {
+  position: fixed;
+  z-index: 1090;
+  inset: 0;
+  background: rgb(23 51 58 / 32%);
+}
+
+.header-panel-backdrop[hidden] {
+  display: none;
+}
+
+.header-panel {
+  position: fixed;
+  z-index: 1100;
+  top: 50%;
+  left: 50%;
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  max-height: calc(100dvh - 2rem);
+  height: auto;
+  overflow: auto;
+  margin: 0;
+  border-radius: 0.75rem;
+  box-shadow: 0 1rem 3rem rgb(0 0 0 / 25%);
+  transform: translate(-50%, -50%);
+}
+
+.header-panel[hidden] {
+  display: none;
+}
+
+.header-panel.login-panel,
+.header-panel.subscribe-panel {
+  max-width: none;
+  margin: 0;
+}
+
+.header-panel .subscribe-fields {
+  grid-template-columns: 1fr;
+}
+
+.header-panel input,
+.header-panel select {
+  min-height: 2.75rem;
+}
+
+@media (max-width: 600px) {
+  .header-panel {
+    width: calc(100vw - 2rem);
+  }
+
+  .subscribe-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
 .subscribe-panel[hidden],
 .login-panel[hidden] {
   display: none;
@@ -139,8 +195,25 @@ button:disabled {
 }
 
 .clear-history {
-  margin-bottom: 1rem;
   background: #9a3d35;
+}
+
+.pipe-status-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.pipe-status-heading h2 {
+  margin: 0;
+}
+
+.admin-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 label {
