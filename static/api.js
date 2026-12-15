@@ -402,12 +402,12 @@ function makeStatusForm(pipe) {
   turnsInput.name = "level_or_turns";
   turnsInput.type = "number";
   turnsInput.min = "1";
-  turnsInput.max = "34";
+  turnsInput.max = "30";
   turnsInput.value = pipe.turns || "";
   const turnsLabel = makeField(
     "Valve turns",
     turnsInput,
-    "1-11: low pressure; 12-23: medium; 24-33: near normal; 34: fully open."
+    "1-10: low pressure; 11-20: medium; 21-29: near normal; 30: fully open."
   );
 
   const submit = makeElement("button", "", "Save status");
@@ -481,7 +481,7 @@ function updateStatusFields(
     !hasState
       ? "Choose a status to enable this field."
       : turnsApplies
-        ? "1-11: low pressure; 12-23: medium; 24-33: near normal; 34: fully open."
+        ? "1-10: low pressure; 11-20: medium; 21-29: near normal; 30: fully open."
         : "Only used for partial opening."
   );
   submit.disabled = !hasState;
@@ -602,6 +602,18 @@ async function saveStatus(event, pipeId, form, button) {
   event.preventDefault();
   const fields = new FormData(form);
   const state = fields.get("state");
+  const eta = fields.get("eta");
+  const scheduledStart = fields.get("scheduled_start");
+  if (
+    state === "SCHEDULED_SHUTDOWN"
+    && eta
+    && scheduledStart
+    && eta < scheduledStart
+  ) {
+    message.textContent =
+      "The expected end must be on or after the planned start.";
+    return;
+  }
   const payload = {
     state,
     reason: fields.get("reason"),

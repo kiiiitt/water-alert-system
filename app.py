@@ -327,6 +327,16 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
                 return jsonify({"error": "An end or test time is required for this status"}), 400
             if state == "SCHEDULED_SHUTDOWN" and scheduled_start is None:
                 return jsonify({"error": "A planned start is required for a scheduled shutdown"}), 400
+            if (
+                state == "SCHEDULED_SHUTDOWN"
+                and eta is not None
+                and scheduled_start is not None
+                and datetime.strptime(eta, "%Y-%m-%dT%H:%M")
+                < datetime.strptime(scheduled_start, "%Y-%m-%dT%H:%M")
+            ):
+                return jsonify({
+                    "error": "The expected end must be on or after the planned start"
+                }), 400
 
             level_or_turns = data.get("level_or_turns")
             if state == "PARTIALLY_OPEN" and level_or_turns is None:

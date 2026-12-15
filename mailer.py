@@ -17,6 +17,20 @@ HEADLINES = {
     "leak_test_failed": "Leak test failed; repairs continue",
 }
 
+WATER_LEVEL_NAMES = {
+    0: "No water",
+    1: "Low pressure",
+    2: "Medium pressure",
+    3: "Near normal",
+    4: "Full",
+}
+
+
+def _describe_water_level(value: object) -> str:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return WATER_LEVEL_NAMES.get(value, str(value))
+    return str(value)
+
 
 def get_email_mode() -> str:
     mode = os.environ.get("EMAIL_MODE", "print").strip().lower()
@@ -45,10 +59,12 @@ def build_message(kind: str, details: Mapping[str, object]) -> Tuple[str, str]:
         raise ValueError(f"Unknown email kind: {kind}") from error
 
     area = (
-        details.get("purok_name")
+        details.get("area_name")
+        or details.get("purok_name")
         or details.get("zone_name")
         or details.get("zone_id")
     )
+    subject = f"{area}: {headline}" if area else headline
     lines = [
         f"Water service update for {area or 'your subscribed area'}.",
         f"Status: {headline}.",
@@ -60,10 +76,17 @@ def build_message(kind: str, details: Mapping[str, object]) -> Tuple[str, str]:
     ):
         value = details.get(key)
         if value not in (None, ""):
+            if key == "level":
+                value = _describe_water_level(value)
             lines.append(f"{label}: {value}.")
     for key, label in (
         ("scheduled_start", "Planned start"),
-        ("eta", "Expected back or test time"),
+        ("eta", {
+            "shutdown_scheduled": "Planned end",
+            "under_repair": "Estimated repair completion",
+            "awaiting_leak_test": "Leak test time",
+            "closed": "Expected return",
+        }.get(kind, "Expected back")),
     ):
         value = _format_datetime(details.get(key))
         if value:
@@ -71,7 +94,7 @@ def build_message(kind: str, details: Mapping[str, object]) -> Tuple[str, str]:
     unsubscribe_url = details.get("unsubscribe_url")
     if unsubscribe_url:
         lines.extend(("", f"Unsubscribe: {unsubscribe_url}"))
-    return headline, "\n".join(lines)
+    return subject, "\n".join(lines)
 
 
 def make_unsubscribe_url(token: str) -> str:

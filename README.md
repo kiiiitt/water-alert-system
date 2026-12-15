@@ -139,6 +139,6 @@ that do not apply are disabled with an explanation.
 | Closed - no water | No service; reason is required and expected return time is optional. |
 | Under repair | Repair in progress; estimated completion time is required. |
 | Awaiting leak test | Repair is ready for testing; leak-test time is required. |
-| Partially open - reduced pressure | Reduced service; enter valve turns: 1-11 low, 12-23 medium, 24-33 near normal. At 34 turns the pipe becomes fully open. |
+| Partially open - reduced pressure | Reduced service; enter valve turns: 1-10 low pressure, 11-20 medium pressure, 21-29 near normal. At 30 turns the pipe becomes fully open. |
 
 Date and time fields use your browser's local time.

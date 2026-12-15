@@ -230,7 +230,7 @@ class AppTests(unittest.TestCase):
         self.assertFalse(email_queue.is_empty())
         recipient, subject, body = email_queue.dequeue()
         self.assertEqual(recipient, "resident@example.com")
-        self.assertEqual(subject, "Water service closed")
+        self.assertEqual(subject, "Tibanga, Zone 1: Water service closed")
         self.assertIn("Zone 1", body)
         self.assertIn("Cause: Tibanga.", body)
         self.assertIn(f"/unsubscribe/{token}", body)
@@ -399,6 +399,19 @@ class AppTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("planned start", response.get_json()["error"])
+        self.assertEqual(db.load_log(self.database_path), [])
+
+        before_start = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={
+                "state": "SCHEDULED_SHUTDOWN",
+                "reason": "Pipe replacement",
+                "eta": "2026-12-05T13:00",
+                "scheduled_start": "2026-12-05T14:00",
+            },
+        )
+        self.assertEqual(before_start.status_code, 400)
+        self.assertIn("on or after", before_start.get_json()["error"])
         self.assertEqual(db.load_log(self.database_path), [])
 
         saved = self.client.post(
