@@ -126,6 +126,7 @@ const WATER_LEVELS = ["No water", "Low pressure", "Medium pressure", "Near norma
 
 let panelPipesById = new Map();
 let activePanelPipeId = null;
+let panelReturnFocus = null;
 
 function panelDate(value) {
   if (!value) return "";
@@ -142,6 +143,16 @@ function addPanelDetail(label, value) {
   pipePanelDetails.append(row);
 }
 
+// nearest pipe above this one with a scheduled shutdown
+function upstreamShutdown(pipe) {
+  let current = pipe.parent_id ? panelPipesById.get(pipe.parent_id) : null;
+  while (current) {
+    if (current.state === "SCHEDULED_SHUTDOWN") return current;
+    current = current.parent_id ? panelPipesById.get(current.parent_id) : null;
+  }
+  return null;
+}
+
 function renderPanelDetails() {
   const pipe = panelPipesById.get(activePanelPipeId);
   if (!pipe) {
@@ -151,31 +162,47 @@ function renderPanelDetails() {
   const labels = typeof STATE_LABELS !== "undefined" ? STATE_LABELS : {};
   pipePanelTitle.textContent = pipe.name;
   pipePanelDetails.replaceChildren();
-  addPanelDetail("Status", labels[pipe.state] || pipe.state);
-  addPanelDetail("Effective water", WATER_LEVELS[pipe.effective] || "Unknown");
+  addPanelDetail("Water supply", WATER_LEVELS[pipe.effective] || "Unknown");
+  if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
+    const cause = panelPipesById.get(pipe.cause_pipe_id);
+    const causeState = cause ? ` (${labels[cause.state] || cause.state})` : "";
+    addPanelDetail("Caused by", `${pipe.cause_name}${causeState}`);
+  }
+  addPanelDetail("Pipe status", labels[pipe.state] || pipe.state);
   addPanelDetail("Reason", pipe.reason);
   addPanelDetail("Since", panelDate(pipe.since));
-  addPanelDetail("Expected back", panelDate(pipe.eta));
+  if (pipe.state === "SCHEDULED_SHUTDOWN") {
+    addPanelDetail("Planned start", panelDate(pipe.scheduled_start));
+    addPanelDetail("Planned end", panelDate(pipe.eta));
+  } else {
+    addPanelDetail("Expected back", panelDate(pipe.eta));
+  }
+  const upstream = pipe.state === "SCHEDULED_SHUTDOWN" ? null : upstreamShutdown(pipe);
+  if (upstream && pipe.effective > 0) {
+    addPanelDetail(
+      "Planned shutdown",
+      `${panelDate(upstream.scheduled_start)} to ${panelDate(upstream.eta)} (${upstream.name})`
+    );
+  }
   if (pipe.state === "PARTIALLY_OPEN") {
     addPanelDetail(
       "Partial opening level",
       WATER_LEVELS[pipe.partial_level] || "Unknown"
     );
   }
-  if (pipe.state === "SCHEDULED_SHUTDOWN") {
-    addPanelDetail("Planned start", panelDate(pipe.scheduled_start));
-  }
-  if (pipe.cause_pipe_id && pipe.cause_pipe_id !== pipe.id) {
-    addPanelDetail("Caused by", pipe.cause_name);
-  }
 }
 
 function openPanel(pipeId) {
   if (!pipePanel || !panelPipesById.has(pipeId)) return false;
   activePanelPipeId = pipeId;
+  if (!pipePanel.contains(document.activeElement)) {
+    panelReturnFocus = document.activeElement;
+  }
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = pipeId;
   pipePanel.hidden = false;
+  document.body.classList.add("pipe-panel-open");
+  window.waterMap?.resize?.();
   pipePanelHistory.hidden = true;
   pipePanelHistoryContent.replaceChildren();
   renderPanelDetails();
@@ -216,6 +243,16 @@ function openPanel(pipeId) {
 function closePanel() {
   if (!pipePanel) return;
   pipePanel.hidden = true;
+  document.body.classList.remove("pipe-panel-open");
+  window.waterMap?.resize?.();
+  // give focus back to whatever opened the panel, or the pipe finder
+  const returnTo = panelReturnFocus instanceof HTMLElement
+    && panelReturnFocus.isConnected
+    && panelReturnFocus !== document.body
+    ? panelReturnFocus
+    : document.querySelector("#pipe-picker");
+  panelReturnFocus = null;
+  returnTo?.focus({ preventScroll: true });
   activePanelPipeId = null;
   const pipePicker = document.querySelector("#pipe-picker");
   if (pipePicker) pipePicker.value = "";
@@ -228,6 +265,9 @@ function updatePipePanel(pipes) {
 }
 
 pipePanelClose?.addEventListener("click", closePanel);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && pipePanel && !pipePanel.hidden) closePanel();
+});
 
 window.openPanel = openPanel;
 window.updatePipePanel = updatePipePanel;
