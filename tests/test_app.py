@@ -41,7 +41,7 @@ class AppTests(unittest.TestCase):
     def test_public_page_and_pipe_api(self):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"water-alert-system", response.data)
+        self.assertIn(b"FlowState", response.data)
         response.close()
         pipes = self.client.get("/api/pipes").get_json()
         self.assertEqual(len(pipes), 4)
