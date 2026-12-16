@@ -31,6 +31,7 @@ let subscriptionOptionsLoaded = false;
 let savedSubscriptions = [];
 let savedSubscriptionsLoaded = false;
 let pipePickerInitialized = false;
+let saveCount = 0;
 
 async function request(url, options = {}) {
   const response = await fetch(url, {
@@ -411,7 +412,11 @@ function makeStatusForm(pipe) {
 
   const submit = makeElement("button", "", "Save status");
   submit.type = "submit";
-  form.append(stateLabel, reasonLabel, etaLabel, startLabel, turnsLabel, submit);
+  const status = makeElement("p", "status-form-status");
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  form.append(stateLabel, reasonLabel, etaLabel, startLabel, turnsLabel, submit, status);
+  form.dataset.pipeKey = statusFormKey(pipe);
   stateSelect.addEventListener("change", () => updateStatusFields(
     stateSelect.value, reasonLabel, reasonInput, etaLabel, etaInput,
     startLabel, startInput, turnsLabel, turnsInput, submit
@@ -422,6 +427,24 @@ function makeStatusForm(pipe) {
   );
   form.addEventListener("submit", (event) => saveStatus(event, pipe.id, form, submit));
   return form;
+}
+
+// the saved values a form starts from, so it's only rebuilt when they change
+function statusFormKey(pipe) {
+  return JSON.stringify([
+    pipe.state, pipe.reason, pipe.eta, pipe.scheduled_start, pipe.turns,
+  ]);
+}
+
+function isEditingForm(form) {
+  return Boolean(form.elements.state.value) || form.contains(document.activeElement);
+}
+
+function setFormStatus(form, text, kind) {
+  const status = form.querySelector(".status-form-status");
+  status.className = `status-form-status status-form-status--${kind}`;
+  status.textContent = text;
+  status.hidden = false;
 }
 
 function updateStatusFields(
@@ -529,6 +552,10 @@ function updateCard(card, pipe) {
       : "";
 }
 
+function findCard(pipeId) {
+  return list.querySelector(`[data-pipe-id="${CSS.escape(pipeId)}"]`);
+}
+
 function renderPipes(pipes, force = false) {
   window.updatePipePanel?.(pipes, { isAdmin });
   window.waterMap?.update(pipes, { isAdmin, devMode });
@@ -536,11 +563,16 @@ function renderPipes(pipes, force = false) {
     "map-primary-view",
     !isAdmin && window.waterMap?.available === true
   );
-  const editFormFocused = document.activeElement.closest?.(".status-form");
-  if (!force && rendered && editFormFocused) {
+  if (!force && rendered) {
     for (const pipe of pipes) {
-      const card = list.querySelector(`[data-pipe-id="${CSS.escape(pipe.id)}"]`);
-      if (card) updateCard(card, pipe);
+      const card = findCard(pipe.id);
+      if (!card) continue;
+      updateCard(card, pipe);
+      // never throw away a form the admin is still filling in
+      const form = card.querySelector(".status-form");
+      if (form && !isEditingForm(form) && form.dataset.pipeKey !== statusFormKey(pipe)) {
+        form.replaceWith(makeStatusForm(pipe));
+      }
     }
     return;
   }
@@ -554,10 +586,13 @@ function renderPipes(pipes, force = false) {
 
 async function refresh(force = false) {
   try {
+    const savesBefore = saveCount;
     const [sessionInfo, pipes] = await Promise.all([
       request("/api/session"),
       request("/api/pipes"),
     ]);
+    // a status was saved while this was loading, so these pipes may be out of date
+    if (savesBefore !== saveCount) return refresh(force);
     initializeSubscriptionOptions(pipes);
     initializePipePicker(pipes);
     if (!savedSubscriptionsLoaded) {
@@ -614,8 +649,9 @@ async function saveStatus(event, pipeId, form, button) {
     && scheduledStart
     && eta < scheduledStart
   ) {
-    message.textContent =
-      "The expected end must be on or after the planned start.";
+    setFormStatus(
+      form, "The expected end must be on or after the planned start.", "error"
+    );
     return;
   }
   const payload = {
@@ -631,12 +667,20 @@ async function saveStatus(event, pipeId, form, button) {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    message.textContent = result.changes.length
-      ? `Saved. ${result.changes.length} zone status update(s) detected.`
-      : "Saved. No zone water status changed.";
-    renderPipes(result.pipes, true);
+    saveCount += 1;
+    renderPipes(result.pipes);
+    // reset only the saved form, other cards may have edits in progress
+    const savedForm = makeStatusForm(result.pipes.find((pipe) => pipe.id === pipeId));
+    findCard(pipeId).querySelector(".status-form").replaceWith(savedForm);
+    setFormStatus(
+      savedForm,
+      result.changes.length
+        ? `Saved. ${result.changes.length} zone status update(s) detected.`
+        : "Saved. No zone water status changed.",
+      "saved"
+    );
   } catch (error) {
-    message.textContent = error.message;
+    setFormStatus(form, error.message, "error");
   } finally {
     button.disabled = false;
   }

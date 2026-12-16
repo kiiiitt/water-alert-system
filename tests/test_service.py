@@ -241,6 +241,16 @@ class StatusServiceTests(unittest.TestCase):
             "Tibanga, Zone 1: Water service fully operational",
         )
 
+    def test_thirty_turns_after_leak_test_fully_opens_pipe(self):
+        self.service.change_pipe_status("zone-1", CLOSED, "Leak")
+        self.service.change_pipe_status("zone-1", UNDER_REPAIR, "Crew repairing")
+        self.service.change_pipe_status("zone-1", AWAITING_LEAK_TEST, "Testing")
+        self.service.change_pipe_status(
+            "zone-1", PARTIALLY_OPEN, "Test passed", level_or_turns=30
+        )
+        self.assertEqual(self.pipes["zone-1"].state, OPEN)
+        self.assertEqual(self.pipes["zone-1"].effective, FULL)
+
     def test_reason_only_change_logs_without_email(self):
         self.service.change_pipe_status("tibanga", CLOSED, "Old reason")
         self.queued_items()

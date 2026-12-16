@@ -135,7 +135,8 @@ class StatusService:
         )
         if current == target:
             return []
-        validate(pipe.state, target_state)
+        # check the requested step: 30 turns is still a partial opening request
+        validate(pipe.state, new_state)
 
         from_state = pipe.state
         before = snapshot_subtree(pipe)
