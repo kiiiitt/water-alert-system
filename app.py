@@ -1,4 +1,5 @@
 import hmac
+import html
 import os
 import secrets
 from datetime import datetime
@@ -12,13 +13,25 @@ from core.email_worker import start_email_worker
 from core.log_search import range_query
 from core.state_machine import TRANSITIONS
 from core.tree import PipeNode, build_tree
-from mailer import get_email_mode
+from mailer import (
+    build_email_changed_notice,
+    build_verification_message,
+    get_email_mode,
+    make_verification_url,
+)
 from service import StatusService
 
 
 ETA_STATES = {"SCHEDULED_SHUTDOWN", "CLOSED", "UNDER_REPAIR", "AWAITING_LEAK_TEST"}
 REQUIRED_ETA_STATES = {"SCHEDULED_SHUTDOWN", "UNDER_REPAIR", "AWAITING_LEAK_TEST"}
 REQUIRED_REASON_STATES = {"SCHEDULED_SHUTDOWN", "CLOSED"}
+VERIFICATION_STATUS_CODES = {
+    "invalid": 404,
+    "used": 410,
+    "replaced": 410,
+    "expired": 410,
+    "conflict": 409,
+}
 
 
 def _normalize_datetime_local(value, field_name):
@@ -88,6 +101,21 @@ def _subscription_area_name(pipe: PipeNode) -> str:
     return ", ".join(reversed(names))
 
 
+def _verification_page(token: str) -> str:
+    action = html.escape(f"/verify/{token}", quote=True)
+    return (
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+        "<title>Confirm email</title><body><main>"
+        "<h1>Confirm your email address</h1>"
+        "<p>Select the button below to confirm that you control this address "
+        "and finish the water-alert request.</p>"
+        f"<form method=\"post\" action=\"{action}\">"
+        "<button type=\"submit\">Confirm email</button></form>"
+        "</main></body></html>"
+    )
+
+
 def create_app(database_path=None, seed_path=None, config=None) -> Flask:
     app = Flask(__name__, static_folder="static", static_url_path="/static")
     app.config.update(
@@ -96,9 +124,15 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
         ADMIN_PASSWORD=os.environ.get("ADMIN_PASSWORD"),
         DATABASE_PATH=database_path or os.environ.get("DATABASE_PATH") or db.DB_PATH,
         DEV_MODE=(os.environ.get("DEV_MODE") or "off").strip().lower() == "on",
+        VERIFICATION_TTL=db.VERIFICATION_TTL,
+        RESEND_COOLDOWN=db.RESEND_COOLDOWN,
+        CLOCK=None,
     )
     if config:
         app.config.update(config)
+    verification_ttl = app.config["VERIFICATION_TTL"]
+    resend_cooldown = app.config["RESEND_COOLDOWN"]
+    clock = app.config["CLOCK"] or datetime.now
     dev_mode_value = app.config.get("DEV_MODE", "off")
     app.config["DEV_MODE"] = (
         dev_mode_value is True
@@ -107,6 +141,7 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
 
     database_path = app.config["DATABASE_PATH"]
     db.initialize(database_path, seed_path or db.SEED_PATH)
+    db.purge_expired_verifications(database_path, now=clock())
     pipes = build_tree(db.load_pipes(database_path))
     log_entries = db.load_log(database_path)
     log_entries_by_pipe = {}
@@ -146,6 +181,15 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
         with shared_lock:
             return jsonify([_serialize_pipe(pipe) for pipe in pipes.values()])
 
+    def queue_verification_email(kind, email, purok_id, token):
+        subject, body = build_verification_message(
+            kind,
+            _subscription_area_name(pipes[purok_id]),
+            make_verification_url(token),
+            verification_ttl.total_seconds() / 3600,
+        )
+        email_queue.enqueue((email, subject, body))
+
     @app.post("/api/subscribe")
     def subscribe():
         data = request.get_json(silent=True)
@@ -163,23 +207,145 @@ def create_app(database_path=None, seed_path=None, config=None) -> Flask:
             if pipe.level != 2:
                 return jsonify({"error": "Only purok pipes can be subscribed to"}), 400
             try:
-                unsubscribe_token = db.add_subscriber(
-                    email, purok_id, database_path
+                result = db.start_subscription(
+                    email,
+                    purok_id,
+                    database_path,
+                    now=clock(),
+                    ttl=verification_ttl,
+                    cooldown=resend_cooldown,
                 )
             except db.DuplicateSubscriberError as error:
                 return jsonify({"error": str(error)}), 409
+            except db.ResendTooSoonError as error:
+                return jsonify({
+                    "error": str(error),
+                    "retry_after": error.retry_after,
+                }), 429
             except ValueError as error:
                 return jsonify({"error": str(error)}), 400
-            normalized_email = email.strip().lower()
-            service.register_subscriber(
-                purok_id, normalized_email, unsubscribe_token
+            queue_verification_email(
+                "subscribe", result["email"], purok_id,
+                result["verification_token"],
+            )
+            payload = {
+                "message": (
+                    f"Check {result['email']} for a confirmation link. Alerts for "
+                    f"{_subscription_area_name(pipe)} start once you confirm."
+                ),
+                "purok_id": purok_id,
+                "email": result["email"],
+                "status": "pending",
+            }
+            if result["created"]:
+                payload["unsubscribe_token"] = result["unsubscribe_token"]
+                return jsonify(payload), 201
+            return jsonify(payload), 200
+
+    @app.post("/api/change-email")
+    def change_email():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        token = data.get("unsubscribe_token")
+        new_email = data.get("email")
+        if not isinstance(token, str) or not token:
+            return jsonify({"error": "A subscription token is required"}), 400
+        if not isinstance(new_email, str):
+            return jsonify({"error": "Enter a valid email address"}), 400
+
+        with shared_lock:
+            try:
+                result = db.start_email_change(
+                    token,
+                    new_email,
+                    database_path,
+                    now=clock(),
+                    ttl=verification_ttl,
+                    cooldown=resend_cooldown,
+                )
+            except db.SubscriptionNotFoundError:
+                return jsonify({"error": "Subscription not found"}), 404
+            except db.ResendTooSoonError as error:
+                return jsonify({
+                    "error": str(error),
+                    "retry_after": error.retry_after,
+                }), 429
+            except (db.PendingSubscriptionError, db.DuplicateSubscriberError) as error:
+                return jsonify({"error": str(error)}), 409
+            except ValueError as error:
+                return jsonify({"error": str(error)}), 400
+            queue_verification_email(
+                "change",
+                result["pending_email"],
+                result["purok_id"],
+                result["verification_token"],
             )
             return jsonify({
-                "message": f"Subscribed to {_subscription_area_name(pipe)}",
-                "purok_id": purok_id,
-                "email": normalized_email,
-                "unsubscribe_token": unsubscribe_token,
-            }), 201
+                "message": (
+                    f"Check {result['pending_email']} for a confirmation link. "
+                    f"Alerts keep going to {result['email']} until you confirm."
+                ),
+                "status": "change_pending",
+                "purok_id": result["purok_id"],
+                "email": result["email"],
+                "pending_email": result["pending_email"],
+            }), 202
+
+    @app.post("/api/subscription-status")
+    def subscription_status():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"error": "Expected a JSON object"}), 400
+        token = data.get("unsubscribe_token")
+        if not isinstance(token, str) or not token:
+            return jsonify({"error": "A subscription token is required"}), 400
+        with shared_lock:
+            subscription = db.get_subscription(token, database_path, now=clock())
+        if subscription is None:
+            return jsonify({"error": "Subscription not found"}), 404
+        return jsonify(subscription)
+
+    @app.route("/verify/<token>", methods=["GET", "POST"])
+    def verify(token):
+        if request.method == "GET":
+            return _verification_page(token)
+        with shared_lock:
+            try:
+                result = db.verify_email(token, database_path, now=clock())
+            except db.VerificationError as error:
+                return (
+                    str(error),
+                    VERIFICATION_STATUS_CODES[error.reason],
+                    {"Content-Type": "text/plain; charset=utf-8"},
+                )
+            purok_id = result["purok_id"]
+            pipe = pipes.get(purok_id)
+            area = _subscription_area_name(pipe) if pipe is not None else "this area"
+            if result["kind"] == "subscribe":
+                if result["email"] not in subscribers_by_zone.get(purok_id, []):
+                    service.register_subscriber(
+                        purok_id, result["email"], result["unsubscribe_token"]
+                    )
+                return (
+                    f"Thank you. {result['email']} is confirmed and will now "
+                    f"receive water alerts for {area}.",
+                    200,
+                    {"Content-Type": "text/plain; charset=utf-8"},
+                )
+            service.replace_subscriber_email(
+                purok_id,
+                result["previous_email"],
+                result["email"],
+                result["unsubscribe_token"],
+            )
+            subject, body = build_email_changed_notice(area)
+            email_queue.enqueue((result["previous_email"], subject, body))
+            return (
+                f"Thank you. Water alerts for {area} now go to {result['email']}.",
+                200,
+                {"Content-Type": "text/plain; charset=utf-8"},
+            )
 
     def remove_subscription(token):
         with shared_lock:

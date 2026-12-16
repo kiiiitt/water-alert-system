@@ -100,8 +100,71 @@ def build_message(kind: str, details: Mapping[str, object]) -> Tuple[str, str]:
 def make_unsubscribe_url(token: str) -> str:
     if not isinstance(token, str) or not token:
         raise ValueError("An unsubscribe token is required")
-    base_url = (os.environ.get("BASE_URL") or "http://localhost:5000").rstrip("/")
-    return f"{base_url}/unsubscribe/{quote(token, safe='')}"
+    return f"{_base_url()}/unsubscribe/{quote(token, safe='')}"
+
+
+def _base_url() -> str:
+    return (os.environ.get("BASE_URL") or "http://localhost:5000").rstrip("/")
+
+
+def make_verification_url(token: str) -> str:
+    if not isinstance(token, str) or not token:
+        raise ValueError("A verification token is required")
+    return f"{_base_url()}/verify/{quote(token, safe='')}"
+
+
+def _format_lifetime(hours: float) -> str:
+    if hours >= 1:
+        whole = int(hours) if float(hours).is_integer() else round(hours, 1)
+        return f"{whole} hour" + ("" if whole == 1 else "s")
+    minutes = max(1, round(hours * 60))
+    return f"{minutes} minute" + ("" if minutes == 1 else "s")
+
+
+def build_verification_message(
+    kind: str, area_name: str, verification_url: str, valid_hours: float
+) -> Tuple[str, str]:
+    lifetime = _format_lifetime(valid_hours)
+    if kind == "subscribe":
+        subject = f"Confirm your water alerts for {area_name}"
+        lines = [
+            f"Someone asked to send water alerts for {area_name} to this address.",
+            "",
+            "To start receiving alerts, confirm this address:",
+            verification_url,
+            "",
+            f"This link works once and expires in {lifetime}. "
+            "No alerts are sent until it is confirmed.",
+            "If you did not ask for this, ignore this email and nothing happens.",
+        ]
+    elif kind == "change":
+        subject = f"Confirm your new email for water alerts in {area_name}"
+        lines = [
+            f"A water alert subscription for {area_name} is being moved to "
+            "this address.",
+            "",
+            "To finish the change, confirm this address:",
+            verification_url,
+            "",
+            f"This link works once and expires in {lifetime}. Until you confirm, "
+            "alerts keep going to the old address.",
+            "If you did not ask for this, ignore this email and nothing changes.",
+        ]
+    else:
+        raise ValueError(f"Unknown verification kind: {kind}")
+    return subject, "\n".join(lines)
+
+
+def build_email_changed_notice(area_name: str) -> Tuple[str, str]:
+    subject = f"Water alerts for {area_name} moved to another email"
+    body = "\n".join((
+        f"The water alert subscription for {area_name} that used this address "
+        "was moved to a different email address.",
+        "This address will no longer receive alerts for it.",
+        "If you did not expect this, you can subscribe this address again from "
+        f"{_base_url()}.",
+    ))
+    return subject, body
 
 
 def send_email(recipient: str, subject: str, body: str) -> None:

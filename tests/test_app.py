@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 import tempfile
 import unittest
@@ -38,6 +39,11 @@ class AppTests(unittest.TestCase):
             "/api/login",
             json={"username": "admin", "password": "test-password"},
         )
+
+    def confirm_next_email(self):
+        queued = self.app.extensions["water_alert"]["email_queue"].dequeue()
+        token = re.search(r"/verify/([A-Za-z0-9_-]+)", queued[2]).group(1)
+        return self.client.post(f"/verify/{token}")
 
     def test_public_page_and_pipe_api(self):
         response = self.client.get("/")
@@ -81,6 +87,18 @@ class AppTests(unittest.TestCase):
             json={"email": " Resident@Example.com ", "purok_id": "zone-1"},
         )
         self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.get_json()["status"], "pending")
+        self.assertEqual(db.get_subscribers("zone-1", self.database_path), [])
+        self.assertNotIn(
+            "zone-1",
+            self.app.extensions["water_alert"]["subscribers_by_zone"],
+        )
+        queued = self.app.extensions["water_alert"]["email_queue"].dequeue()
+        token = re.search(r"/verify/([A-Za-z0-9_-]+)", queued[2]).group(1)
+        landing = self.client.get(f"/verify/{token}")
+        self.assertIn(b"Confirm email", landing.data)
+        self.assertEqual(db.get_subscribers("zone-1", self.database_path), [])
+        self.assertEqual(self.client.post(f"/verify/{token}").status_code, 200)
         self.assertEqual(
             db.get_subscribers("zone-1", self.database_path),
             ["resident@example.com"],
@@ -102,18 +120,24 @@ class AppTests(unittest.TestCase):
         self.assertEqual(duplicate.status_code, 409)
         self.assertIn("Already subscribed", duplicate.get_json()["error"])
 
-    def test_replacing_one_browser_email_in_a_zone_removes_the_old_subscription(self):
+    def test_different_people_in_one_zone_remain_independent(self):
         first = self.client.post(
             "/api/subscribe",
             json={"email": "first@example.com", "purok_id": "zone-1"},
         )
         first_token = first.get_json()["unsubscribe_token"]
+        self.confirm_next_email()
 
         second = self.client.post(
             "/api/subscribe",
             json={"email": "second@example.com", "purok_id": "zone-1"},
         )
         self.assertEqual(second.status_code, 201)
+        self.confirm_next_email()
+        self.assertEqual(
+            sorted(db.get_subscribers("zone-1", self.database_path)),
+            ["first@example.com", "second@example.com"],
+        )
 
         removed = self.client.post(
             "/api/unsubscribe",
@@ -290,6 +314,16 @@ class AppTests(unittest.TestCase):
             json={"email": "resident@example.com", "purok_id": "zone-1"},
         )
         self.assertEqual(subscribed.status_code, 201)
+        verification_email = self.app.extensions["water_alert"][
+            "email_queue"
+        ].dequeue()
+        verification_token = re.search(
+            r"/verify/([A-Za-z0-9_-]+)", verification_email[2]
+        ).group(1)
+        self.assertEqual(
+            self.client.post(f"/verify/{verification_token}").status_code,
+            200,
+        )
         token = db.load_subscriber_tokens(self.database_path)["zone-1"][
             "resident@example.com"
         ]

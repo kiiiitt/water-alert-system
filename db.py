@@ -1,8 +1,10 @@
+import hashlib
 import json
+import math
 import secrets
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Dict, Iterator, List, Optional, Tuple
 
@@ -12,8 +14,43 @@ from core.tree import PipeNode
 DB_PATH = Path(__file__).with_name("water-alert-system.db")
 SEED_PATH = Path(__file__).with_name("seed.json")
 
+VERIFICATION_TTL = timedelta(hours=24)
+RESEND_COOLDOWN = timedelta(seconds=60)
+VERIFICATION_RETENTION = timedelta(days=7)
+
 
 class DuplicateSubscriberError(ValueError):
+    pass
+
+
+class VerificationError(ValueError):
+    MESSAGES = {
+        "invalid": "This verification link is not valid. It may have been cancelled or mistyped.",
+        "used": "This verification link has already been used.",
+        "replaced": "A newer verification link was sent, so this one no longer works.",
+        "expired": "This verification link has expired. Request a new one from the water alert page.",
+        "conflict": "That email address is already subscribed to this zone, so nothing was changed.",
+    }
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(self.MESSAGES[reason])
+        self.reason = reason
+
+
+class ResendTooSoonError(ValueError):
+    def __init__(self, retry_after: int) -> None:
+        super().__init__(
+            "A verification email was just sent. "
+            f"Please wait {retry_after} seconds before requesting another."
+        )
+        self.retry_after = retry_after
+
+
+class PendingSubscriptionError(ValueError):
+    pass
+
+
+class SubscriptionNotFoundError(LookupError):
     pass
 
 
@@ -68,8 +105,29 @@ def initialize(database_path=DB_PATH, seed_path=SEED_PATH) -> None:
                 unsubscribe_token TEXT NOT NULL UNIQUE,
                 UNIQUE (email, purok_id)
             );
+            CREATE TABLE IF NOT EXISTS email_verifications (
+                token_hash TEXT PRIMARY KEY,
+                unsubscribe_token TEXT NOT NULL,
+                kind TEXT NOT NULL CHECK (kind IN ('subscribe', 'change')),
+                email TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                used_at TEXT,
+                replaced_at TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_email_verifications_subscription
+                ON email_verifications (unsubscribe_token);
             """
         )
+        subscriber_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(subscribers)")
+        }
+        if "verified_at" not in subscriber_columns:
+            connection.execute("ALTER TABLE subscribers ADD COLUMN verified_at TEXT")
+            connection.execute(
+                "UPDATE subscribers SET verified_at = created_at"
+            )
         connection.execute(
             "UPDATE pipes SET reason = NULL WHERE state = 'OPEN' AND reason IS NOT NULL"
         )
@@ -257,56 +315,385 @@ def load_log(database_path=DB_PATH) -> list:
     return [dict(row) for row in rows]
 
 
-def add_subscriber(email: str, purok_id: str, database_path=DB_PATH) -> str:
-    if not isinstance(email, str) or not isinstance(purok_id, str):
+def _now(value: Optional[datetime]) -> datetime:
+    return value if value is not None else datetime.now()
+
+
+def _stamp(value: datetime) -> str:
+    return value.isoformat(timespec="seconds")
+
+
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def normalize_email(email: str) -> str:
+    if not isinstance(email, str):
         raise ValueError("Email and purok are required")
     email = email.strip().lower()
-    purok_id = purok_id.strip()
-    if "@" not in email or "." not in email:
+    if (
+        "@" not in email
+        or "." not in email
+        or len(email) > 254
+        or any(character.isspace() for character in email)
+    ):
         raise ValueError("Enter a valid email address")
+    return email
+
+
+def _clean_purok(purok_id: str) -> str:
+    if not isinstance(purok_id, str):
+        raise ValueError("Email and purok are required")
+    purok_id = purok_id.strip()
     if not purok_id:
         raise ValueError("Purok is required")
+    return purok_id
 
+
+def _insert_subscriber(
+    connection: sqlite3.Connection,
+    email: str,
+    purok_id: str,
+    now: datetime,
+    verified: bool,
+) -> str:
+    pipe = connection.execute(
+        "SELECT level FROM pipes WHERE id = ?", (purok_id,)
+    ).fetchone()
+    if pipe is None or pipe["level"] != 2:
+        raise ValueError("Only purok pipes can have subscribers")
     token = secrets.token_urlsafe(32)
-    created_at = datetime.now().isoformat(timespec="seconds")
+    stamp = _stamp(now)
+    try:
+        connection.execute(
+            """
+            INSERT INTO subscribers
+                (email, purok_id, created_at, unsubscribe_token, verified_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (email, purok_id, stamp, token, stamp if verified else None),
+        )
+    except sqlite3.IntegrityError as error:
+        raise DuplicateSubscriberError("Already subscribed to this purok") from error
+    return token
+
+
+def _issue_verification(
+    connection: sqlite3.Connection,
+    subscription_token: str,
+    kind: str,
+    email: str,
+    now: datetime,
+    ttl: timedelta,
+) -> str:
+    stamp = _stamp(now)
+    connection.execute(
+        """
+        UPDATE email_verifications SET replaced_at = ?
+        WHERE unsubscribe_token = ? AND kind = ?
+          AND used_at IS NULL AND replaced_at IS NULL
+        """,
+        (stamp, subscription_token, kind),
+    )
+    token = secrets.token_urlsafe(32)
+    connection.execute(
+        """
+        INSERT INTO email_verifications
+            (token_hash, unsubscribe_token, kind, email, created_at, expires_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            _hash_token(token), subscription_token, kind, email,
+            stamp, _stamp(now + ttl),
+        ),
+    )
+    return token
+
+
+def _check_resend_cooldown(
+    connection: sqlite3.Connection,
+    subscription_token: str,
+    now: datetime,
+    cooldown: timedelta,
+) -> None:
+    latest = connection.execute(
+        """
+        SELECT created_at FROM email_verifications
+        WHERE unsubscribe_token = ?
+        ORDER BY created_at DESC, rowid DESC LIMIT 1
+        """,
+        (subscription_token,),
+    ).fetchone()
+    if latest is None:
+        return
+    remaining = cooldown - (now - datetime.fromisoformat(latest["created_at"]))
+    if remaining > timedelta(0):
+        raise ResendTooSoonError(max(1, math.ceil(remaining.total_seconds())))
+
+
+def _purge_expired(connection: sqlite3.Connection, now: datetime) -> None:
+    stamp = _stamp(now)
+    connection.execute(
+        """
+        DELETE FROM subscribers
+        WHERE verified_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM email_verifications v
+              WHERE v.unsubscribe_token = subscribers.unsubscribe_token
+                AND v.kind = 'subscribe'
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM email_verifications v
+              WHERE v.unsubscribe_token = subscribers.unsubscribe_token
+                AND v.kind = 'subscribe'
+                AND v.used_at IS NULL AND v.replaced_at IS NULL
+                AND v.expires_at > ?
+          )
+        """,
+        (stamp,),
+    )
+    connection.execute(
+        "DELETE FROM email_verifications WHERE expires_at < ?",
+        (_stamp(now - VERIFICATION_RETENTION),),
+    )
+
+
+def purge_expired_verifications(database_path=DB_PATH, now=None) -> None:
     with _connection(database_path) as connection:
-        pipe = connection.execute(
-            "SELECT level FROM pipes WHERE id = ?",
-            (purok_id,),
-        ).fetchone()
-        if pipe is None or pipe["level"] != 2:
-            raise ValueError("Only purok pipes can have subscribers")
-        duplicate = connection.execute(
-            "SELECT 1 FROM subscribers WHERE email = ? AND purok_id = ?",
+        _purge_expired(connection, _now(now))
+
+
+def add_subscriber(
+    email: str,
+    purok_id: str,
+    database_path=DB_PATH,
+    verified: bool = True,
+    now: Optional[datetime] = None,
+) -> str:
+    """Create a subscription directly; normal signups use start_subscription."""
+    email = normalize_email(email)
+    purok_id = _clean_purok(purok_id)
+    with _connection(database_path) as connection:
+        return _insert_subscriber(
+            connection, email, purok_id, _now(now), verified
+        )
+
+
+def start_subscription(
+    email: str,
+    purok_id: str,
+    database_path=DB_PATH,
+    now: Optional[datetime] = None,
+    ttl: timedelta = VERIFICATION_TTL,
+    cooldown: timedelta = RESEND_COOLDOWN,
+) -> Dict[str, object]:
+    email = normalize_email(email)
+    purok_id = _clean_purok(purok_id)
+    now = _now(now)
+    with _connection(database_path) as connection:
+        _purge_expired(connection, now)
+        existing = connection.execute(
+            """
+            SELECT unsubscribe_token, verified_at FROM subscribers
+            WHERE email = ? AND purok_id = ?
+            """,
             (email, purok_id),
         ).fetchone()
-        if duplicate is not None:
+        if existing is not None and existing["verified_at"] is not None:
             raise DuplicateSubscriberError("Already subscribed to this purok")
-        try:
+        if existing is None:
+            token = _insert_subscriber(connection, email, purok_id, now, False)
+            created = True
+        else:
+            token = existing["unsubscribe_token"]
+            _check_resend_cooldown(connection, token, now, cooldown)
+            created = False
+        verification_token = _issue_verification(
+            connection, token, "subscribe", email, now, ttl
+        )
+    return {
+        "email": email,
+        "purok_id": purok_id,
+        "unsubscribe_token": token,
+        "verification_token": verification_token,
+        "created": created,
+    }
+
+
+def start_email_change(
+    unsubscribe_token: str,
+    new_email: str,
+    database_path=DB_PATH,
+    now: Optional[datetime] = None,
+    ttl: timedelta = VERIFICATION_TTL,
+    cooldown: timedelta = RESEND_COOLDOWN,
+) -> Dict[str, object]:
+    if not isinstance(unsubscribe_token, str) or not unsubscribe_token:
+        raise SubscriptionNotFoundError("Subscription not found")
+    new_email = normalize_email(new_email)
+    now = _now(now)
+    with _connection(database_path) as connection:
+        _purge_expired(connection, now)
+        subscription = connection.execute(
+            """
+            SELECT email, purok_id, verified_at FROM subscribers
+            WHERE unsubscribe_token = ?
+            """,
+            (unsubscribe_token,),
+        ).fetchone()
+        if subscription is None:
+            raise SubscriptionNotFoundError("Subscription not found")
+        if subscription["verified_at"] is None:
+            raise PendingSubscriptionError(
+                "Verify your current email address before changing it."
+            )
+        if subscription["email"] == new_email:
+            raise ValueError("That is already the email address for this subscription.")
+        other = connection.execute(
+            """
+            SELECT verified_at FROM subscribers
+            WHERE email = ? AND purok_id = ? AND unsubscribe_token != ?
+            """,
+            (new_email, subscription["purok_id"], unsubscribe_token),
+        ).fetchone()
+        if other is not None and other["verified_at"] is not None:
+            raise DuplicateSubscriberError(
+                "That address is already subscribed to this zone"
+            )
+        _check_resend_cooldown(connection, unsubscribe_token, now, cooldown)
+        verification_token = _issue_verification(
+            connection, unsubscribe_token, "change", new_email, now, ttl
+        )
+    return {
+        "purok_id": subscription["purok_id"],
+        "email": subscription["email"],
+        "pending_email": new_email,
+        "unsubscribe_token": unsubscribe_token,
+        "verification_token": verification_token,
+    }
+
+
+def verify_email(
+    token: str, database_path=DB_PATH, now: Optional[datetime] = None
+) -> Dict[str, object]:
+    if not isinstance(token, str) or not token:
+        raise VerificationError("invalid")
+    now = _now(now)
+    stamp = _stamp(now)
+    with _connection(database_path) as connection:
+        record = connection.execute(
+            "SELECT * FROM email_verifications WHERE token_hash = ?",
+            (_hash_token(token),),
+        ).fetchone()
+        if record is None:
+            raise VerificationError("invalid")
+        if record["used_at"] is not None:
+            raise VerificationError("used")
+        if record["replaced_at"] is not None:
+            raise VerificationError("replaced")
+        if now >= datetime.fromisoformat(record["expires_at"]):
+            raise VerificationError("expired")
+        subscription = connection.execute(
+            """
+            SELECT email, purok_id, verified_at FROM subscribers
+            WHERE unsubscribe_token = ?
+            """,
+            (record["unsubscribe_token"],),
+        ).fetchone()
+        if subscription is None:
+            raise VerificationError("invalid")
+
+        subscription_token = record["unsubscribe_token"]
+        purok_id = subscription["purok_id"]
+        verified_email = record["email"]
+        previous_email = subscription["email"]
+        if record["kind"] == "subscribe":
             connection.execute(
                 """
-                INSERT INTO subscribers (email, purok_id, created_at, unsubscribe_token)
-                VALUES (?, ?, ?, ?)
+                UPDATE subscribers SET verified_at = COALESCE(verified_at, ?)
+                WHERE unsubscribe_token = ?
                 """,
-                (email, purok_id, created_at, token),
+                (stamp, subscription_token),
             )
-        except sqlite3.IntegrityError as error:
-            duplicate = connection.execute(
-                "SELECT 1 FROM subscribers WHERE email = ? AND purok_id = ?",
-                (email, purok_id),
+        else:
+            other = connection.execute(
+                """
+                SELECT unsubscribe_token, verified_at FROM subscribers
+                WHERE email = ? AND purok_id = ? AND unsubscribe_token != ?
+                """,
+                (verified_email, purok_id, subscription_token),
             ).fetchone()
-            if duplicate is not None:
-                raise DuplicateSubscriberError(
-                    "Already subscribed to this purok"
-                ) from error
-            raise
-    return token
+            if other is not None and other["verified_at"] is not None:
+                raise VerificationError("conflict")
+            if other is not None:
+                connection.execute(
+                    "DELETE FROM subscribers WHERE unsubscribe_token = ?",
+                    (other["unsubscribe_token"],),
+                )
+                connection.execute(
+                    "DELETE FROM email_verifications WHERE unsubscribe_token = ?",
+                    (other["unsubscribe_token"],),
+                )
+            try:
+                connection.execute(
+                    "UPDATE subscribers SET email = ? WHERE unsubscribe_token = ?",
+                    (verified_email, subscription_token),
+                )
+            except sqlite3.IntegrityError as error:
+                raise VerificationError("conflict") from error
+        connection.execute(
+            "UPDATE email_verifications SET used_at = ? WHERE token_hash = ?",
+            (stamp, record["token_hash"]),
+        )
+    return {
+        "kind": record["kind"],
+        "purok_id": purok_id,
+        "email": verified_email,
+        "previous_email": previous_email,
+        "unsubscribe_token": subscription_token,
+    }
+
+
+def get_subscription(
+    unsubscribe_token: str, database_path=DB_PATH, now: Optional[datetime] = None
+) -> Optional[Dict[str, object]]:
+    if not isinstance(unsubscribe_token, str) or not unsubscribe_token:
+        return None
+    now = _now(now)
+    with _connection(database_path) as connection:
+        row = connection.execute(
+            """
+            SELECT email, purok_id, verified_at FROM subscribers
+            WHERE unsubscribe_token = ?
+            """,
+            (unsubscribe_token,),
+        ).fetchone()
+        if row is None:
+            return None
+        change = connection.execute(
+            """
+            SELECT email FROM email_verifications
+            WHERE unsubscribe_token = ? AND kind = 'change'
+              AND used_at IS NULL AND replaced_at IS NULL AND expires_at > ?
+            ORDER BY created_at DESC, rowid DESC LIMIT 1
+            """,
+            (unsubscribe_token, _stamp(now)),
+        ).fetchone()
+    return {
+        "purok_id": row["purok_id"],
+        "email": row["email"],
+        "status": "active" if row["verified_at"] is not None else "pending",
+        "pending_email": change["email"] if change is not None else None,
+    }
 
 
 def get_subscribers(purok_id: str, database_path=DB_PATH) -> List[str]:
     with _connection(database_path) as connection:
         rows = connection.execute(
-            "SELECT email FROM subscribers WHERE purok_id = ? ORDER BY rowid",
+            """
+            SELECT email FROM subscribers
+            WHERE purok_id = ? AND verified_at IS NOT NULL ORDER BY rowid
+            """,
             (purok_id,),
         ).fetchall()
     return [row["email"] for row in rows]
@@ -315,7 +702,10 @@ def get_subscribers(purok_id: str, database_path=DB_PATH) -> List[str]:
 def load_subscribers(database_path=DB_PATH) -> Dict[str, List[str]]:
     with _connection(database_path) as connection:
         rows = connection.execute(
-            "SELECT purok_id, email FROM subscribers ORDER BY rowid"
+            """
+            SELECT purok_id, email FROM subscribers
+            WHERE verified_at IS NOT NULL ORDER BY rowid
+            """
         ).fetchall()
     subscribers_by_purok: Dict[str, List[str]] = {}
     for row in rows:
@@ -329,6 +719,7 @@ def load_subscriber_tokens(database_path=DB_PATH) -> Dict[str, Dict[str, str]]:
             """
             SELECT purok_id, email, unsubscribe_token
             FROM subscribers
+            WHERE verified_at IS NOT NULL
             ORDER BY rowid
             """
         ).fetchall()
@@ -352,6 +743,10 @@ def remove_subscriber(
             return None
         connection.execute(
             "DELETE FROM subscribers WHERE unsubscribe_token = ?",
+            (token,),
+        )
+        connection.execute(
+            "DELETE FROM email_verifications WHERE unsubscribe_token = ?",
             (token,),
         )
     return row["purok_id"], row["email"]

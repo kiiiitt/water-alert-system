@@ -4,9 +4,12 @@ from unittest.mock import patch
 
 from mailer import (
     HEADLINES,
+    build_email_changed_notice,
     build_message,
+    build_verification_message,
     get_email_mode,
     make_unsubscribe_url,
+    make_verification_url,
     send_email,
 )
 
@@ -80,6 +83,40 @@ class MailerTests(unittest.TestCase):
                 make_unsubscribe_url("token/with space"),
                 "https://example.test/unsubscribe/token%2Fwith%20space",
             )
+
+    def test_verification_emails_distinguish_new_subscriptions_from_changes(self):
+        subscribe_subject, subscribe_body = build_verification_message(
+            "subscribe",
+            "Tibanga, Zone 1",
+            "https://example.test/verify/token",
+            24,
+        )
+        self.assertIn("Confirm your water alerts", subscribe_subject)
+        self.assertIn("No alerts are sent until it is confirmed", subscribe_body)
+        self.assertIn("expires in 24 hours", subscribe_body)
+
+        change_subject, change_body = build_verification_message(
+            "change",
+            "Tibanga, Zone 1",
+            "https://example.test/verify/token",
+            24,
+        )
+        self.assertIn("Confirm your new email", change_subject)
+        self.assertIn("alerts keep going to the old address", change_body)
+
+    def test_verification_url_uses_configured_base_url_and_escapes_token(self):
+        with patch.dict(os.environ, {"BASE_URL": "https://example.test/"}):
+            self.assertEqual(
+                make_verification_url("token/with space"),
+                "https://example.test/verify/token%2Fwith%20space",
+            )
+
+    def test_email_changed_notice_is_sent_as_a_clear_old_address_notice(self):
+        with patch.dict(os.environ, {"BASE_URL": "https://example.test"}):
+            subject, body = build_email_changed_notice("Tibanga, Zone 1")
+        self.assertIn("moved to another email", subject)
+        self.assertIn("will no longer receive alerts", body)
+        self.assertIn("https://example.test", body)
 
     def test_print_mode_does_not_open_smtp(self):
         with patch.dict(os.environ, {"EMAIL_MODE": "print"}):

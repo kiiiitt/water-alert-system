@@ -221,12 +221,41 @@ function renderPanelActions() {
   if (!pipe) return;
   const subscription = window.getSubscriptionForPurok?.(pipe.id);
   // the 5 second refresh lands here too, so only rebuild when the buttons change
-  const actionsKey = JSON.stringify([pipe.id, panelIsAdmin, Boolean(subscription)]);
+  const actionsKey = JSON.stringify([
+    pipe.id,
+    panelIsAdmin,
+    subscription
+      ? [subscription.status, subscription.email, subscription.pending_email]
+      : null,
+  ]);
   if (actionsKey === panelActionsKey) return;
   panelActionsKey = actionsKey;
   pipePanelActions.replaceChildren();
   if (!panelIsAdmin && pipe.level === 2) {
     if (subscription) {
+      const note = document.createElement("p");
+      note.className = "pipe-meta subscription-note";
+      if (subscription.status === "pending") {
+        note.textContent =
+          `Waiting for you to confirm ${subscription.email}. `
+          + "No alerts are sent until you use the link in the email.";
+      } else if (subscription.pending_email) {
+        note.textContent =
+          `Alerts go to ${subscription.email}. Waiting for you to confirm `
+          + `${subscription.pending_email}; until then nothing changes.`;
+      } else if (subscription.email) {
+        note.textContent = `Alerts go to ${subscription.email}.`;
+      }
+      if (note.textContent) pipePanelActions.append(note);
+      if (subscription.status !== "pending" && subscription.unsubscribe_token) {
+        const changeButton = document.createElement("button");
+        changeButton.type = "button";
+        changeButton.textContent = "Change email";
+        changeButton.addEventListener("click", () => {
+          window.openSubscribeForm?.(pipe.id);
+        });
+        pipePanelActions.append(changeButton);
+      }
       const unsubscribeButton = document.createElement("button");
       unsubscribeButton.type = "button";
       unsubscribeButton.className = "secondary-button";

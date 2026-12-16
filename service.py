@@ -65,6 +65,26 @@ class StatusService:
             unsubscribe_token
         )
 
+    def replace_subscriber_email(
+        self,
+        purok_id: str,
+        old_email: str,
+        new_email: str,
+        unsubscribe_token: str,
+    ) -> None:
+        old_email = old_email.strip().lower()
+        new_email = new_email.strip().lower()
+        subscribers = self.subscribers_by_zone.setdefault(purok_id, [])
+        if new_email != old_email and new_email in subscribers:
+            raise ValueError("Already subscribed to this purok")
+        if old_email in subscribers:
+            subscribers[subscribers.index(old_email)] = new_email
+        elif new_email not in subscribers:
+            subscribers.append(new_email)
+        tokens = self.unsubscribe_tokens_by_zone.setdefault(purok_id, {})
+        tokens.pop(old_email, None)
+        tokens[new_email] = unsubscribe_token
+
     def unregister_subscriber(self, purok_id: str, email: str) -> None:
         subscribers = self.subscribers_by_zone.get(purok_id)
         if subscribers is None:
