@@ -10,14 +10,18 @@
 <body>
   <header class="site-header">
     <div>
-      <h1>FlowState</h1>
-      <p>Water availability by pipe and zone</p>
+      <div class="brand-row">
+        <img src="/static/vendor/leaflet/images/flowstate-logo.png" alt="FlowState logo" class="brand-logo" />
+        <h1>FlowState</h1>
+      </div>
+      <p>Water Availability by Pipe & Zone | ILIGAN CITY</p>
     </div>
     <div class="header-actions">
-      <button id="subscribe-toggle" type="button" aria-expanded="false" aria-controls="subscribe-form">Notify me</button>
-      <button id="admin-toggle" type="button" aria-expanded="false" aria-controls="login-form">Admin login</button>
+      <button id="subscribe-toggle" type="button" aria-expanded="false" aria-controls="subscribe-form">Notify Me</button>
+      <button id="admin-toggle" type="button" aria-expanded="false" aria-controls="login-form">Admin Login</button>
     </div>
   </header>
+
 
   <main>
     <div id="header-panel-backdrop" class="header-panel-backdrop" hidden></div>
@@ -60,11 +64,11 @@
 
     <p id="message" role="status" aria-live="polite"></p>
     <section class="map-section" aria-labelledby="map-heading">
-      <h2 id="map-heading">Pipe map</h2>
+      <h2 id="map-heading">PIPE MAP</h2>
       <label class="pipe-finder" for="pipe-picker">
-        Find a pipe
+        Pipe Dropdown Menu:
         <select id="pipe-picker">
-          <option value="">Choose a pipe</option>
+          <option value="">Choose a Pipe</option>
         </select>
       </label>
       <p id="map-summary" class="map-summary" role="status" aria-live="polite" hidden></p>
@@ -77,7 +81,7 @@
         <li><span class="legend-swatch legend-swatch--dashed" style="--swatch: #f59e0b"></span>Partially open</li>
         <li><span class="legend-shutdown-warning">!</span>Shutdown scheduled</li>
       </ul>
-      <p class="map-note">Theoretical pipe network drawn along real streets. Click a pipe or valve for details.</p>
+      <p class="map-note">This pipe network is a simulation drawn along the steets and does not represent real world pipe data. Click a pipe or valve for details.</p>
       <div id="coord-picker" class="coord-picker" hidden>
         <div class="coord-picker-heading">
           <strong>Coordinate picker</strong>
