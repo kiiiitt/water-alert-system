@@ -43,6 +43,19 @@ For print-only testing, leave `EMAIL_MODE` unset (or set it to `print`) and run:
 python app.py
 ```
 
+For links in alert emails to use a public address (for example, an ngrok URL),
+set `BASE_URL` in the same PowerShell session before starting the app:
+
+```powershell
+$env:BASE_URL = "https://your-public-address"
+python app.py
+```
+
+Replace the example with the exact HTTPS address. If `BASE_URL` is unset, email
+unsubscribe links use `http://localhost:5000`. This setting only changes links
+generated in emails; it does not change how the app is hosted or prevent local
+access.
+
 These environment variables last only for the current PowerShell session. Set
 them again in a new terminal. Never put the sender address's App Password in
 source files or commit it to Git.
