@@ -36,7 +36,10 @@ let saveCount = 0;
 
 async function request(url, options = {}) {
   const response = await fetch(url, {
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "ngrok-skip-browser-warning": "true",
+    },
     ...options,
   });
   const data = await response.json();
