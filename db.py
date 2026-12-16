@@ -70,6 +70,9 @@ def initialize(database_path=DB_PATH, seed_path=SEED_PATH) -> None:
             );
             """
         )
+        connection.execute(
+            "UPDATE pipes SET reason = NULL WHERE state = 'OPEN' AND reason IS NOT NULL"
+        )
         legacy_log = connection.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='logs'"
         ).fetchone()

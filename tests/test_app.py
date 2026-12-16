@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -230,6 +231,58 @@ class AppTests(unittest.TestCase):
             len(restarted_state["log_entries_by_pipe"]["tibanga"]),
             1,
         )
+
+    def test_reopening_clears_the_persisted_reason(self):
+        self.login()
+        self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "CLOSED", "reason": "Repair"},
+        )
+
+        reopened = self.client.post(
+            "/api/pipes/tibanga/status",
+            json={"state": "OPEN", "reason": "Repair"},
+        )
+
+        self.assertEqual(reopened.status_code, 200)
+        pipe = next(
+            item for item in reopened.get_json()["pipes"] if item["id"] == "tibanga"
+        )
+        self.assertEqual(pipe["state"], "OPEN")
+        self.assertEqual(pipe["reason"], "")
+        persisted = {
+            item["id"]: item for item in db.load_pipes(self.database_path)
+        }
+        self.assertEqual(persisted["tibanga"]["reason"], "")
+
+    def test_startup_clears_stale_reasons_only_for_open_pipes(self):
+        connection = sqlite3.connect(str(self.database_path))
+        try:
+            connection.execute(
+                "UPDATE pipes SET state = 'OPEN', reason = 'Old reason' "
+                "WHERE id IN ('city', 'tibanga')"
+            )
+            connection.execute(
+                "UPDATE pipes SET state = 'CLOSED', reason = 'Active repair' "
+                "WHERE id = 'zone-1'"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        restarted = create_app(self.database_path, self.seed_path, self.config)
+        pipes = {
+            pipe["id"]: pipe
+            for pipe in restarted.test_client().get("/api/pipes").get_json()
+        }
+
+        self.assertIsNone(pipes["city"]["reason"])
+        self.assertIsNone(pipes["tibanga"]["reason"])
+        self.assertEqual(pipes["zone-1"]["reason"], "Active repair")
+        persisted = {pipe["id"]: pipe for pipe in db.load_pipes(self.database_path)}
+        self.assertIsNone(persisted["city"]["reason"])
+        self.assertIsNone(persisted["tibanga"]["reason"])
+        self.assertEqual(persisted["zone-1"]["reason"], "Active repair")
 
     def test_status_change_queues_send_ready_message_after_database_save(self):
         subscribed = self.client.post(

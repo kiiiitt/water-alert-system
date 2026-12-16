@@ -89,6 +89,15 @@ class StatusServiceTests(unittest.TestCase):
         self.assertEqual(self.log[0]["from_state"], OPEN)
         self.assertEqual(self.log[0]["to_state"], CLOSED)
 
+    def test_reopening_clears_the_previous_reason(self):
+        self.service.change_pipe_status("tibanga", CLOSED, "Main repair")
+        self.queued_items()
+
+        self.service.change_pipe_status("tibanga", OPEN, "Main repair")
+
+        self.assertEqual(self.pipes["tibanga"].reason, "")
+        self.assertEqual(self.log[-1]["reason"], "")
+
     def test_invalid_transition_does_not_change_pipe_log_or_queue(self):
         with self.assertRaisesRegex(ValueError, "transition"):
             self.service.change_pipe_status("tibanga", UNDER_REPAIR, "Repair")
