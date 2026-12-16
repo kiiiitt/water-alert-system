@@ -18,6 +18,7 @@ const subscribeClose = document.querySelector("#subscribe-close");
 const loginClose = document.querySelector("#login-close");
 const headerPanelBackdrop = document.querySelector("#header-panel-backdrop");
 const subscribeMessage = document.querySelector("#subscribe-message");
+const subscribeHint = document.querySelector("#subscribe-hint");
 const subscribeSubmit = document.querySelector("#subscribe-submit");
 const barangaySelect = document.querySelector("#subscribe-barangay");
 const purokSelect = document.querySelector("#subscribe-purok");
@@ -40,7 +41,9 @@ async function request(url, options = {}) {
   });
   const data = await response.json();
   if (!response.ok) {
-    throw new Error(data.error || `Request failed (${response.status})`);
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
   }
   return data;
 }
@@ -83,7 +86,11 @@ function initializeSubscriptionOptions(pipes) {
     option.value = barangay.id;
     barangaySelect.append(option);
   }
-  barangaySelect.addEventListener("change", () => updatePurokOptions());
+  barangaySelect.addEventListener("change", () => {
+    updatePurokOptions();
+    updateSubscribeFormMode();
+  });
+  purokSelect.addEventListener("change", updateSubscribeFormMode);
   subscriptionOptionsLoaded = true;
   updatePurokOptions();
 }
@@ -147,8 +154,71 @@ function loadSavedSubscriptions() {
 
 function updateSubscribedPins() {
   window.waterMap?.setSubscribedPuroks?.(
-    savedSubscriptions.map((subscription) => subscription.purok_id)
+    savedSubscriptions
+      .filter((subscription) => subscription.status !== "pending")
+      .map((subscription) => subscription.purok_id)
   );
+}
+
+function persistSavedSubscriptions() {
+  try {
+    window.localStorage.setItem(
+      "water-alert-subscriptions",
+      JSON.stringify(savedSubscriptions)
+    );
+  } catch (error) {
+    // The server remains authoritative if local storage is unavailable.
+  }
+}
+
+async function syncSavedSubscriptions() {
+  const results = new Map();
+  for (const subscription of [...savedSubscriptions]) {
+    if (!subscription.unsubscribe_token) continue;
+    try {
+      const status = await request("/api/subscription-status", {
+        method: "POST",
+        body: JSON.stringify({
+          unsubscribe_token: subscription.unsubscribe_token,
+        }),
+      });
+      results.set(subscription.unsubscribe_token, status);
+    } catch (error) {
+      if (error.status === 404) results.set(subscription.unsubscribe_token, null);
+      else message.textContent = error.message;
+    }
+  }
+  if (!results.size) return;
+  savedSubscriptions = savedSubscriptions.flatMap((subscription) => {
+    if (!results.has(subscription.unsubscribe_token)) return [subscription];
+    const status = results.get(subscription.unsubscribe_token);
+    if (status === null) return [];
+    return [{
+      ...subscription,
+      email: status.email,
+      status: status.status,
+      pending_email: status.pending_email || null,
+    }];
+  });
+  persistSavedSubscriptions();
+  updateSubscribedPins();
+  window.refreshPanelActions?.();
+  updateSubscribeFormMode();
+}
+
+function updateSubscribeFormMode() {
+  const existing = purokSelect.value
+    ? window.getSubscriptionForPurok(purokSelect.value)
+    : null;
+  const changing = Boolean(
+    existing && existing.unsubscribe_token && existing.status !== "pending"
+  );
+  subscribeSubmit.textContent = changing ? "Change email" : "Subscribe";
+  subscribeHint.textContent = changing
+    ? `Alerts for this zone go to ${existing.email}. Enter the new address and `
+      + `we will email it a confirmation link. ${existing.email} keeps getting `
+      + "alerts until you confirm."
+    : "";
 }
 
 async function unsubscribeSubscription(subscription, button) {
@@ -163,14 +233,7 @@ async function unsubscribeSubscription(subscription, button) {
     savedSubscriptions = savedSubscriptions.filter(
       (saved) => saved.unsubscribe_token !== subscription.unsubscribe_token
     );
-    try {
-      window.localStorage.setItem(
-        "water-alert-subscriptions",
-        JSON.stringify(savedSubscriptions)
-      );
-    } catch (error) {
-      // The server unsubscribe succeeded; local storage is the only fallback.
-    }
+    persistSavedSubscriptions();
     updateSubscribedPins();
     message.textContent = result.message;
     await refresh(true);
@@ -208,6 +271,7 @@ function openSubscribeForm(purokId = "") {
       updatePurokOptions(purok.id);
     }
   }
+  updateSubscribeFormMode();
   subscribeForm.hidden = false;
   subscribeToggle.setAttribute("aria-expanded", "true");
   headerPanelBackdrop.hidden = false;
@@ -240,45 +304,69 @@ async function submitSubscription(event) {
 
   subscribeSubmit.disabled = true;
   try {
-    const previousSubscription = savedSubscriptions.find(
-      (subscription) => subscription.purok_id === purokId
-    );
-    const result = await request("/api/subscribe", {
-      method: "POST",
-      body: JSON.stringify({ email, purok_id: purokId }),
-    });
-    if (
-      previousSubscription
-      && previousSubscription.email !== result.email
-      && previousSubscription.unsubscribe_token
-    ) {
-      await request("/api/unsubscribe", {
+    const existing = window.getSubscriptionForPurok(purokId);
+    let result;
+    if (existing?.unsubscribe_token && existing.status !== "pending") {
+      result = await request("/api/change-email", {
         method: "POST",
         body: JSON.stringify({
-          unsubscribe_token: previousSubscription.unsubscribe_token,
+          unsubscribe_token: existing.unsubscribe_token,
+          email,
         }),
       });
+      savedSubscriptions = savedSubscriptions.map((subscription) => (
+        subscription.unsubscribe_token === existing.unsubscribe_token
+          ? { ...subscription, pending_email: result.pending_email }
+          : subscription
+      ));
+    } else {
+      if (
+        existing?.unsubscribe_token
+        && existing.email !== email.toLowerCase()
+      ) {
+        await request("/api/unsubscribe", {
+          method: "POST",
+          body: JSON.stringify({
+            unsubscribe_token: existing.unsubscribe_token,
+          }),
+        });
+        savedSubscriptions = savedSubscriptions.filter(
+          (subscription) =>
+            subscription.unsubscribe_token !== existing.unsubscribe_token
+        );
+        persistSavedSubscriptions();
+        updateSubscribedPins();
+        window.refreshPanelActions?.();
+      }
+      result = await request("/api/subscribe", {
+        method: "POST",
+        body: JSON.stringify({ email, purok_id: purokId }),
+      });
+      const token = result.unsubscribe_token
+        || (
+          existing?.unsubscribe_token
+          && existing.email === email.toLowerCase()
+            ? existing.unsubscribe_token
+            : undefined
+        );
+      if (token) {
+        savedSubscriptions = [
+          ...savedSubscriptions.filter(
+            (subscription) => subscription.purok_id !== purokId
+          ),
+          {
+            purok_id: result.purok_id,
+            email: result.email,
+            status: "pending",
+            unsubscribe_token: token,
+          },
+        ];
+      }
     }
-    savedSubscriptions = [
-      ...savedSubscriptions.filter(
-        (subscription) => subscription.purok_id !== purokId
-      ),
-      {
-        purok_id: result.purok_id,
-        email: result.email,
-        unsubscribe_token: result.unsubscribe_token,
-      },
-    ];
-    try {
-      window.localStorage.setItem(
-        "water-alert-subscriptions",
-        JSON.stringify(savedSubscriptions)
-      );
-    } catch (error) {
-      // The server subscription succeeded; local storage is the only fallback.
-    }
+    persistSavedSubscriptions();
     updateSubscribedPins();
     window.refreshPanelActions?.();
+    message.textContent = result.message;
     closeSubscribeForm();
     subscribeForm.reset();
     updatePurokOptions();
@@ -598,6 +686,7 @@ async function refresh(force = false) {
     if (!savedSubscriptionsLoaded) {
       savedSubscriptions = loadSavedSubscriptions();
       savedSubscriptionsLoaded = true;
+      await syncSavedSubscriptions();
     }
     updateSubscribedPins();
     const changedAdmin = isAdmin !== sessionInfo.is_admin;
@@ -757,6 +846,11 @@ subscribeToggle.addEventListener("click", () => {
 });
 
 subscribeClose.addEventListener("click", closeSubscribeForm);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && savedSubscriptionsLoaded) {
+    void syncSavedSubscriptions();
+  }
+});
 subscribeForm.addEventListener("submit", submitSubscription);
 
 refresh();

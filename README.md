@@ -52,9 +52,9 @@ python app.py
 ```
 
 Replace the example with the exact HTTPS address. If `BASE_URL` is unset, email
-unsubscribe links use `http://localhost:5000`. This setting only changes links
-generated in emails; it does not change how the app is hosted or prevent local
-access.
+confirmation and unsubscribe links use `http://localhost:5000`. This setting
+only changes links generated in emails; it does not change how the app is hosted
+or prevent local access.
 
 These environment variables last only for the current PowerShell session. Set
 them again in a new terminal. Never put the sender address's App Password in
@@ -140,12 +140,22 @@ effective pressure level. Select **View history** to see dated status changes;
 filter by date, show more entries, or clear the filter.
 
 To receive alerts, choose **Notify me**, select a barangay and zone, and enter
-an email address. Alerts are for that zone and include relevant water-status
-changes and scheduled shutdowns. Use the unsubscribe link in an alert to stop
-receiving them.
-This browser keeps one email subscription per zone. Adding or changing the
-email for a zone replaces that zone's previous subscription, while subscriptions
-for other zones remain unchanged.
+an email address. A confirmation link is emailed to that address; alerts start
+only after you open the link and select **Confirm email**. The link works once
+and expires after 24 hours. Alerts are for that zone and include relevant
+water-status changes and scheduled shutdowns. Use the unsubscribe link in an
+alert to stop receiving them. If you need another confirmation email, wait one
+minute and submit the request again; the newer link replaces the older one.
+
+Different people can subscribe to the same zone, and one address can subscribe
+to different zones. This browser keeps one subscription per zone. To change
+that subscription's address, open the zone and choose **Change email**. The new
+address receives a confirmation link; alerts keep going to the old address
+until the new one is confirmed. An expired or unused link leaves the old
+address unchanged. Unsubscribing cancels any pending confirmation link.
+
+Existing subscribers in databases created before email verification stay
+active; the database is upgraded automatically.
 
 ### Admin view
 
